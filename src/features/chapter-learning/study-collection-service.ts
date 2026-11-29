@@ -42,12 +42,11 @@ async function openAllStudy(mode: StudyMode, licenseClass: string, existing: Cha
   ]);
   ensureCurrent(); assertStudyScope(scope);
   const catalog = objectOf(rawCatalog), progress = objectOf(rawProgress), bankVersion = textOf(catalog.bankVersion);
-  if (catalog.licenseClass !== licenseClass || progress.licenseClass !== licenseClass || progress.bankVersion !== bankVersion ||
-    catalog.totalQuestions !== progress.totalQuestions) invalidStudy();
+  if (catalog.licenseClass !== licenseClass || progress.licenseClass !== licenseClass ||
+    (progress.bankVersion && progress.bankVersion !== bankVersion)) invalidStudy();
   const rows = listOf(catalog.chapters).map(objectOf).sort((a, b) => idOf(a.chapterId) - idOf(b.chapterId));
   if (new Set(rows.map((row) => row.chapterId)).size !== rows.length ||
     rows.reduce((sum, row) => sum + idOf(row.totalQuestions), 0) !== idOf(catalog.totalQuestions)) invalidStudy();
-  if (mode === 'review' && progress.learnedQuestions !== catalog.totalQuestions) invalidStudy();
   const keep = existing?.collection === 'all' && existing.mode === mode && existing.scope.version === scope.version &&
     existing.scope.userId === scope.userId && existing.scope.licenseClass === licenseClass ? existing : null;
   if (keep && keep.scope.bankVersion !== bankVersion) invalidStudy();

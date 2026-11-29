@@ -12,7 +12,8 @@ import { AppButton, Message } from '../../shared/ui';
 import { studyCardBodyText, studyCardTitleText } from '../../shared/study-typography';
 import { getMediaImage, getSign, getSigns, getTips, type Sign } from '../reference-service';
 function SignImage({ id }: { id: string }) {
-  const loader = useCallback(() => getMediaImage(id), [id]); const { data, loading, error, reload } = useLearnerResource('sign-media:' + id, loader); const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const loader = useCallback(async () => (id ? getMediaImage(id) : ''), [id]); const { data, loading, error, reload } = useLearnerResource('sign-media:' + id, loader); const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (!id) return <View style={{ width: '100%', height: 120, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }}><Text style={{ fontSize: 13, color: '#6B7280' }}>Chưa có ảnh</Text></View>;
   const failed = !!data && failedUrl === data;
   return <View style={{ width: '100%', height: 120, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }}>
     {loading && <ActivityIndicator color="#0877F9" />}

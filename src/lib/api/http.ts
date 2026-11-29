@@ -5,9 +5,10 @@ export class DtsApiError extends Error {
   }
 }
 
-export function gatewayUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_DTS_API_URL?.trim();
-  if (!configured || !/^https?:\/\/[^/\s]+\/?$/.test(configured)) {
+function sanitizeOrigin(raw: string | undefined): string | null {
+  const configured = raw?.trim();
+  if (!configured) return null;
+  if (!/^https?:\/\/[^/\s]+\/?$/.test(configured)) {
     throw new DtsApiError('Chưa cấu hình địa chỉ kết nối DTS hợp lệ.');
   }
   const url = new URL(configured);
@@ -17,13 +18,46 @@ export function gatewayUrl(): string {
   return configured.replace(/\/$/, '');
 }
 
+export function gatewayUrl(): string {
+  const origin = sanitizeOrigin(process.env.EXPO_PUBLIC_DTS_API_URL);
+  if (!origin) {
+    throw new DtsApiError('Chưa cấu hình địa chỉ kết nối DTS hợp lệ.');
+  }
+  return origin;
+}
+
+/** Resolves a request path to a service override when configured, otherwise the Gateway. */
+export function resolveEndpoint(path: string): string {
+  const wrongOrigin = sanitizeOrigin(process.env.EXPO_PUBLIC_DTS_WRONG_URL);
+  if (wrongOrigin && /^\/api\/practice\/v1\/questions\/wrong(?:\/overview)?(?:\?|$)/.test(path)) {
+    return wrongOrigin + path.replace(/^\/api\/practice/, '/api');
+  }
+  const identityOrigin = sanitizeOrigin(process.env.EXPO_PUBLIC_DTS_IDENTITY_URL);
+  if (identityOrigin && /^\/api\/v1\/(?:auth|users)(?:\/|$|\?)/.test(path)) {
+    return identityOrigin + path;
+  }
+  const mediaOrigin = sanitizeOrigin(process.env.EXPO_PUBLIC_DTS_MEDIA_URL);
+  if (mediaOrigin && /^\/api\/v1\/media(?:\/|$|\?)/.test(path)) {
+    return mediaOrigin + path;
+  }
+  const practiceOrigin = sanitizeOrigin(process.env.EXPO_PUBLIC_DTS_PRACTICE_URL);
+  if (practiceOrigin && (path.startsWith('/api/practice/') || path.startsWith('/question-images/'))) {
+    return practiceOrigin + (path.startsWith('/api/practice/') ? path.replace(/^\/api\/practice/, '/api') : path);
+  }
+  const resultOrigin = sanitizeOrigin(process.env.EXPO_PUBLIC_DTS_RESULT_URL);
+  if (resultOrigin && path.startsWith('/api/result/')) {
+    return resultOrigin + path.replace(/^\/api\/result/, '');
+  }
+  return gatewayUrl() + path;
+}
+
 export async function envelopeRequest<T>(path: string, options: RequestInit = {}, format: 'envelope' | 'plain' | 'ack' = 'envelope'): Promise<T> {
   if (!path.startsWith('/api/')) throw new DtsApiError('Đường dẫn DTS không hợp lệ.');
-  const base = gatewayUrl();
+  const targetUrl = resolveEndpoint(path);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetch(base + path, {
+    const response = await fetch(targetUrl, {
       ...options,
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...options.headers },

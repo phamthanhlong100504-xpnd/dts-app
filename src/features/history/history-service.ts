@@ -26,7 +26,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 export function resultIdOf(value: unknown): string {
   const id = textOf(value); if (!uuid.test(id)) invalidStudy(); return id;
 }
-function optionalText(value: unknown): string | null { return value == null ? null : textOf(value); }
+function optionalText(value: unknown): string | null {
+  return value == null || (typeof value === 'string' && !value.trim()) ? null : textOf(value);
+}
 function optionalNumber(value: unknown): number | null {
   if (value == null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) invalidStudy(); return value;

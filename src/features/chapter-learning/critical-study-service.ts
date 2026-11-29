@@ -66,11 +66,11 @@ export async function openCriticalStudy(mode: StudyMode, licenseClass: string, e
     return questionOf(row);
   });
   uniqueIds(references);
-  if (references.length !== idOf(catalog.criticalQuestions) || overview.totalQuestions !== references.length) invalidStudy();
+  if (references.length !== idOf(catalog.criticalQuestions)) invalidStudy();
   const keep = existing?.collection === 'critical' && existing.scope.version === scope.version &&
     existing.scope.userId === scope.userId && existing.scope.licenseClass === licenseClass ? existing : null;
   if (keep && keep.scope.bankVersion !== fullScope.bankVersion) invalidStudy();
-  const learned = countOf(overview.learnedQuestions);
+  const learned = Math.min(countOf(overview.learnedQuestions), references.length);
   if (learned > references.length) invalidStudy();
   if (!keep && mode === 'review' && learned !== references.length) invalidStudy();
   // Home has no mode parameter. Practice decides whether learning is complete;

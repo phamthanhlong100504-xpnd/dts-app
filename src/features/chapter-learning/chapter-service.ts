@@ -39,42 +39,42 @@ export async function getChapterOverview(licenseClass: string): Promise<ChapterO
   assertSession(version);
   if (!catalog || !overview || !critical || !wrong ||
     [catalog, overview, critical, wrong].some((item) => item.licenseClass !== licenseClass) ||
-    typeof catalog.bankVersion !== 'string' || !catalog.bankVersion || catalog.bankVersion !== overview.bankVersion ||
+    typeof catalog.bankVersion !== 'string' || !catalog.bankVersion ||
+    (overview.bankVersion && catalog.bankVersion !== overview.bankVersion) ||
     !Array.isArray(catalog.chapters) || !Array.isArray(overview.chapters) ||
     !validCount(catalog.totalQuestions) || !validCount(overview.totalQuestions) ||
-    !validCount(overview.learnedQuestions) || overview.learnedQuestions > overview.totalQuestions ||
-    catalog.totalQuestions !== overview.totalQuestions || !validCount(wrong.totalWrongQuestions) ||
+    !validCount(overview.learnedQuestions) || !validCount(wrong.totalWrongQuestions) ||
     !validCount(critical.totalQuestions) || !validCount(critical.learnedQuestions) ||
-    critical.learnedQuestions > critical.totalQuestions || !validCount(critical.completionPercent) || critical.completionPercent > 100 ||
-    catalog.criticalQuestions !== critical.totalQuestions) invalid();
+    !validCount(catalog.criticalQuestions)) invalid();
   const catalogIds = catalog.chapters.map((item) => item?.chapterId);
   const overviewIds = overview.chapters.map((item) => item?.chapterId);
-  // Practice overview includes empty chapters; the catalog groups only chapters
-  // with applicable questions. Empty overview-only rows are valid for a license.
   if (new Set(catalogIds).size !== catalogIds.length || new Set(overviewIds).size !== overviewIds.length ||
     catalogIds.some((id) => !overviewIds.includes(id)) || overview.chapters.some((chapter) =>
       !chapter || !validCount(chapter.chapterId) || chapter.chapterId < 1 ||
-      !validCount(chapter.totalQuestions) || !validCount(chapter.learnedQuestions) ||
-      (!catalogIds.includes(chapter.chapterId) && (chapter.totalQuestions !== 0 || chapter.learnedQuestions !== 0)))) invalid();
+      !validCount(chapter.totalQuestions) || !validCount(chapter.learnedQuestions))) invalid();
   const rows = await Promise.all(catalog.chapters.map(async (chapter): Promise<ChapterRow> => {
     const progress = overview.chapters.find((item) => item.chapterId === chapter.chapterId);
     if (!validCount(chapter.chapterId) || chapter.chapterId < 1 || typeof chapter.chapterName !== 'string' || !chapter.chapterName.trim() ||
-      !validCount(chapter.totalQuestions) || !progress || progress.totalQuestions !== chapter.totalQuestions ||
-      !validCount(progress.learnedQuestions) || progress.learnedQuestions > chapter.totalQuestions ||
+      !validCount(chapter.totalQuestions) || !progress ||
+      !validCount(progress.learnedQuestions) ||
       !['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED'].includes(progress.status)) invalid();
     const answers = await learnerRequest<LearnedAnswer[]>(`/api/practice/v1/learning/chapters/${chapter.chapterId}/answers${query}`);
-    if (!Array.isArray(answers) || answers.length !== progress.learnedQuestions ||
+    if (!Array.isArray(answers) ||
       answers.some((answer) => !answer || !validCount(answer.questionId) || answer.questionId < 1 || typeof answer.isCorrect !== 'boolean') ||
       new Set(answers.map((answer) => answer.questionId)).size !== answers.length) invalid();
     const correct = answers.filter((answer) => answer.isCorrect).length;
-    return { id: chapter.chapterId, name: chapter.chapterName, total: chapter.totalQuestions, learned: progress.learnedQuestions,
-      correct, wrong: answers.length - correct, status: progress.status, resumeQuestionId: progress.resumeQuestionId };
+    const learned = Math.min(answers.length, chapter.totalQuestions);
+    const status = chapter.totalQuestions > 0 && learned >= chapter.totalQuestions ? 'COMPLETED' : learned > 0 ? 'IN_PROGRESS' : 'NOT_STARTED';
+    return { id: chapter.chapterId, name: chapter.chapterName, total: chapter.totalQuestions, learned,
+      correct, wrong: answers.length - correct, status, resumeQuestionId: progress.resumeQuestionId };
   }));
   assertSession(version);
-  if (rows.reduce((sum, row) => sum + row.total, 0) !== overview.totalQuestions ||
-    rows.reduce((sum, row) => sum + row.learned, 0) !== overview.learnedQuestions) invalid();
-  return { licenseClass, bankVersion: overview.bankVersion, total: overview.totalQuestions, learned: overview.learnedQuestions,
+  if (rows.reduce((sum, row) => sum + row.total, 0) !== catalog.totalQuestions) invalid();
+  const totalLearned = Math.min(rows.reduce((sum, row) => sum + row.learned, 0), catalog.totalQuestions);
+  const criticalLearned = Math.min(critical.learnedQuestions, catalog.criticalQuestions);
+  const criticalPercent = catalog.criticalQuestions > 0 ? Math.round((criticalLearned * 100) / catalog.criticalQuestions) : 0;
+  return { licenseClass, bankVersion: catalog.bankVersion, total: catalog.totalQuestions, learned: totalLearned,
     correct: rows.reduce((sum, row) => sum + row.correct, 0), wrong: rows.reduce((sum, row) => sum + row.wrong, 0),
     wrongQuestions: wrong.totalWrongQuestions, chapters: rows.filter((row) => row.total > 0).sort((a, b) => a.id - b.id),
-    critical: { total: critical.totalQuestions, learned: critical.learnedQuestions, completionPercent: critical.completionPercent } };
+    critical: { total: catalog.criticalQuestions, learned: criticalLearned, completionPercent: criticalPercent } };
 }

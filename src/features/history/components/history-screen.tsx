@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import { Stack, router } from 'expo-router';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { StudyAccess } from '../../session/components/study-access';
 import { StudyLicensePicker } from '../../session/components/study-license-picker';
@@ -55,18 +55,26 @@ function HistoryCard({ item }: { item: HistoryItem }) {
     </View>
   </Pressable>;
 }
-function TheoryHistoryList({ licenseClass, mode, controls }: { licenseClass: string; mode: HistoryMode; controls: ReactNode }) {
+function TheoryHistoryList({ licenseClass, mode, controls, onEmptyRandom }: {
+  licenseClass: string; mode: HistoryMode; controls: ReactNode; onEmptyRandom?: () => void;
+}) {
   const [page, setPage] = useState(0);
   const activity = mode === 'RANDOM' ? 'RANDOM_EXAM' : 'PRESET_EXAM';
   const loader = useCallback(() => getHistoryOverview(licenseClass, { activity, outcome: 'ALL', period: 'ALL', page }), [licenseClass, activity, page]);
   const { data, loading, error, reload } = useLearnerResource('history-theory:' + mode + ':' + page, loader);
+  useEffect(() => {
+    if (mode === 'RANDOM' && data && data.summary.total === 0 && onEmptyRandom) return onEmptyRandom();
+  }, [mode, data, onEmptyRandom]);
+  const emptyMessage = mode === 'RANDOM'
+    ? 'Các bài thi ngẫu nhiên đã hoàn thành sẽ xuất hiện tại đây. Nếu bạn thi theo bộ đề, hãy chọn tab Bộ đề có sẵn.'
+    : 'Các bài thi theo bộ đề đã hoàn thành sẽ xuất hiện tại đây.';
   return <ScrollView style={{ flex: 1, backgroundColor: '#FFFFFF' }} contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
     <HistorySummary summary={data?.summary} />
     {controls}
     {loading && <ActivityIndicator color="#0877F9" />}
     {error && <HistoryReadError error={error} reload={reload} />}
     {data && <>
-      {!data.items.length && <HistoryEmpty />}
+      {!data.items.length && <HistoryEmpty message={emptyMessage} />}
       <View>{data.items.map(item => <HistoryCard key={item.id} item={item} />)}</View>
       <HistoryPagination page={page} totalPages={data.totalPages} previous={() => setPage(value => Math.max(0, value - 1))} next={() => setPage(value => value + 1)} />
     </>}
@@ -74,14 +82,26 @@ function TheoryHistoryList({ licenseClass, mode, controls }: { licenseClass: str
 }
 function HistoryContent({ licenseClass }: { licenseClass: string }) {
   const [module, setModule] = useState<HistoryModule>('THEORY'), [mode, setMode] = useState<HistoryMode>('RANDOM');
+  const [manualMode, setManualMode] = useState(false);
+  const selectMode = useCallback((next: HistoryMode) => { setManualMode(true); setMode(next); }, []);
+  const checkPresetWhenRandomEmpty = useCallback(() => {
+    if (manualMode) return;
+    let active = true;
+    void getHistoryOverview(licenseClass, { activity: 'PRESET_EXAM', outcome: 'ALL', period: 'ALL', page: 0 })
+      .then((overview) => {
+        if (active && !manualMode && overview.summary.total > 0) setMode('PRESET');
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [licenseClass, manualMode]);
   const controls = <View style={{ gap: 10 }}>
     <HistoryTabs label="Nội dung lịch sử" options={[[ 'THEORY', 'Lý thuyết' ], [ 'SIMULATION', 'Mô phỏng' ]]} value={module} onSelect={setModule} />
-    <HistoryTabs label="Hình thức thi" options={[[ 'RANDOM', 'Ngẫu nhiên' ], [ 'PRESET', 'Bộ đề có sẵn' ]]} value={mode} onSelect={setMode} />
+    <HistoryTabs label="Hình thức thi" options={[[ 'RANDOM', 'Ngẫu nhiên' ], [ 'PRESET', 'Bộ đề có sẵn' ]]} value={mode} onSelect={selectMode} />
   </View>;
   return <>
     <Stack.Screen options={{ headerShown: true, title: 'Lịch sử làm bài', headerTitleAlign: 'center', headerBackButtonDisplayMode: 'minimal',
       headerShadowVisible: true, headerRight: () => <StudyLicensePicker /> }} />
-    {module === 'THEORY' ? <TheoryHistoryList key={licenseClass + mode} licenseClass={licenseClass} mode={mode} controls={controls} /> :
+    {module === 'THEORY' ? <TheoryHistoryList key={licenseClass + mode} licenseClass={licenseClass} mode={mode} controls={controls} onEmptyRandom={checkPresetWhenRandomEmpty} /> :
       <SimulationHistoryList key={licenseClass + mode} mode={mode} controls={controls} />}
   </>;
 }
