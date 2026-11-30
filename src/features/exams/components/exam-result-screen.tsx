@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, ScrollView, Text, View, RefreshControl } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLearnerSession } from '../../session/session-store';
 import { useLearnerResource } from '../../session/use-learner-resource';
@@ -13,26 +13,54 @@ import { clock } from '../exam-format';
 import { ExamIcon, QuestionGrid, Sheet, TextAction } from './exam-ui';
 
 export function ResultSummary({ data, title, onReview, onRetry, onHome, busy, retryDisabled }: { data: ExamResult; title: string; onReview: () => void; onRetry: () => void; onHome: () => void; busy: boolean; retryDisabled: boolean }) {
-  const color = data.passed ? '#199B55' : '#E54859';
+  const color = data.passed ? '#22C55E' : '#FF3B30';
   return <>
-    <View style={{ alignItems: 'center', paddingTop: 20, marginBottom: 24 }}>
-      <View style={{ width: 116, height: 116, borderRadius: 58, backgroundColor: data.passed ? '#DFF5E7' : '#FFE5E8', alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 94, height: 94, borderRadius: 47, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}><ExamIcon name={data.passed ? 'check' : 'wrong'} size={62} color="#FFFFFF" /></View></View>
-      <View style={{ minWidth: 138, marginTop: -13, borderRadius: 7, backgroundColor: color, paddingHorizontal: 20, paddingVertical: 7 }}><Text style={{ fontSize: 17, fontWeight: '700', color: '#FFFFFF', textAlign: 'center' }}>{data.passed ? 'ĐẠT' : 'CHƯA ĐẠT'}</Text></View>
-      <Text style={{ fontSize: 20, fontWeight: '600', color, textAlign: 'center', marginTop: 22 }}>{data.passed ? 'Chúc mừng bạn!' : 'Bạn chưa đạt bài thi!'}</Text>
-      <Text style={{ fontSize: 15, lineHeight: 23, color: '#4B5563', textAlign: 'center', marginTop: 8 }}>{data.passed ? 'Tiếp tục ôn luyện để giữ vững kiến thức nhé!' : 'Xem lại đáp án và tiếp tục ôn luyện để cải thiện kết quả nhé!'}</Text>
-      <Text style={{ fontSize: 15, lineHeight: 23, color: '#374151', textAlign: 'center', marginTop: 12 }}>{title}</Text>
-      <Text style={{ fontSize: 22, lineHeight: 30, fontWeight: '700', color: '#172338', marginTop: 6 }}>{data.correct}/{data.total}</Text>
+    <View style={{ alignItems: 'center', paddingTop: 16, marginBottom: 20 }}>
+      <View style={{ width: 110, height: 110, borderRadius: 55, backgroundColor: data.passed ? '#DCFCE7' : '#FEE2E2', alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
+          <ExamIcon name={data.passed ? 'check' : 'wrong'} size={56} color="#FFFFFF" />
+        </View>
+      </View>
+      <View style={{ minWidth: 140, marginTop: -14, borderRadius: 8, backgroundColor: color, paddingHorizontal: 22, paddingVertical: 7 }}>
+        <Text style={{ fontSize: 17, fontWeight: '800', color: '#FFFFFF', textAlign: 'center', letterSpacing: 0.5 }}>{data.passed ? 'ĐẠT' : 'CHƯA ĐẠT'}</Text>
+      </View>
+      <Text style={{ fontSize: 22, fontWeight: '700', color, textAlign: 'center', marginTop: 18 }}>{data.passed ? 'Chúc mừng bạn!' : 'Bạn chưa đạt bài thi!'}</Text>
+      <Text style={{ fontSize: 15, lineHeight: 22, color: '#4B5563', textAlign: 'center', marginTop: 8 }}>
+        {data.passed ? 'Bạn đã hoàn thành bài thi với kết quả đạt. Hãy tiếp tục ôn luyện để giữ vững phong độ nhé!' : 'Đừng nản lòng! Hãy xem lại đáp án và ôn luyện thêm để cải thiện kết quả nhé!'}
+      </Text>
+      <Text style={{ fontSize: 15, color: '#6B7280', textAlign: 'center', marginTop: 8 }}>{title}</Text>
     </View>
-    <View style={{ backgroundColor: '#F0F2F5', borderRadius: 16, paddingHorizontal: 18, marginBottom: 30 }}>
+    <View style={{ backgroundColor: '#EFF1F4', borderRadius: 18, paddingHorizontal: 20, paddingVertical: 8, marginBottom: 28 }}>
       {[
-        { label: 'Số câu đúng', value: String(data.correct), color: '#199B55', icon: 'check' },
-        { label: 'Số câu sai', value: String(data.wrong), color: '#E54859', icon: 'wrong' },
-        { label: 'Chưa trả lời', value: String(data.unanswered), color: '#64748B', icon: 'list' },
-        { label: 'Thời gian làm bài', value: clock(data.elapsedTimeMs ?? null), color: '#0877F9', icon: 'clock' },
-        { label: 'Tổng số câu', value: String(data.total), color: '#172338', icon: 'list' },
-      ].map((row) => <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 15 }}><ExamIcon name={row.icon} color={row.color} size={20} /><Text style={{ flex: 1, fontSize: 15, lineHeight: 22, color: '#253247' }}>{row.label}</Text><Text style={{ fontSize: 17, fontWeight: '600', color: row.color }}>{row.value}</Text></View>)}
+        { label: 'Số câu đúng', value: String(data.correct), color: '#22C55E' },
+        { label: 'Số câu sai', value: String(data.wrong), color: '#FF3B30' },
+        ...(data.unanswered > 0 ? [{ label: 'Chưa trả lời', value: String(data.unanswered), color: '#6B7280' }] : []),
+        { label: 'Thời gian làm bài', value: clock(data.elapsedTimeMs ?? null), color: '#0877F9' },
+        { label: 'Tổng số câu', value: String(data.total), color: '#111827' },
+      ].map((row, index) => <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, borderBottomWidth: index === 3 || (index === 4 && data.unanswered > 0) ? 0 : 0.5, borderBottomColor: '#E2E8F0' }}>
+        <Text style={{ fontSize: 16, color: '#374151', fontWeight: '500' }}>{row.label}</Text>
+        <Text style={{ fontSize: 17, fontWeight: '700', color: row.color }}>{row.value}</Text>
+      </View>)}
     </View>
-    <View style={{ gap: 12 }}><AppButton label="Xem lại đáp án" onPress={onReview} disabled={busy} /><AppButton secondary label="Làm lại bài thi" onPress={onRetry} busy={busy} disabled={retryDisabled} /><AppButton label="Về trang chủ" onPress={onHome} disabled={busy} /></View>
+    <View style={{ gap: 12 }}>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={onReview}
+        style={{ minHeight: 48, backgroundColor: '#0877F9', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 13, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, opacity: busy ? 0.6 : 1 }}>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: '#FFFFFF' }}>Xem lại đáp án</Text>
+        <ExamIcon name="right" size={18} color="#FFFFFF" />
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy || retryDisabled} onPress={onRetry}
+        style={{ minHeight: 48, backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#0877F9', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 13, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, opacity: busy || retryDisabled ? 0.5 : 1 }}>
+        {busy ? <ActivityIndicator color="#0877F9" /> : <>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: '#0877F9' }}>Làm lại bài thi</Text>
+          <ExamIcon name="retry" size={18} color="#0877F9" />
+        </>}
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={onHome}
+        style={{ minHeight: 48, backgroundColor: '#0877F9', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 13, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, opacity: busy ? 0.6 : 1 }}>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: '#FFFFFF' }}>Về trang chủ</Text>
+        <ExamIcon name="home" size={18} color="#FFFFFF" />
+      </Pressable>
+    </View>
   </>;
 }
 function ResultContent({ id, title, presetId }: { id: string; title?: string; presetId?: string }) {
@@ -88,9 +116,14 @@ function ReviewContent({ id }: { id: string }) {
     <View style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 28, paddingBottom: 24 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
         {loading && <ActivityIndicator color="#0877F9" />}{error && <><Message>{error}</Message><AppButton secondary label="Thử lại" onPress={reload} /></>}
-        {data && <><QuestionGrid items={data.questions.map((q) => ({ id: q.id, color: q.isCorrect ? '#24A267' : q.selectedAnswer ? '#E35D68' : '#F3F4F6', label: q.isCorrect ? 'đúng' : q.selectedAnswer ? 'sai' : 'chưa trả lời' }))} onSelect={setQuestionId} /></>}
+        {data && <><QuestionGrid items={data.questions.map((q) => ({ id: q.id, color: q.isCorrect ? '#22C55E' : q.selectedAnswer ? '#FF3B30' : '#E5E7EB', label: q.isCorrect ? 'đúng' : q.selectedAnswer ? 'sai' : 'chưa trả lời' }))} onSelect={setQuestionId} /></>}
       </ScrollView>
-      <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 16) }}><AppButton label="Về trang chủ" onPress={() => router.dismissTo('/home')} /></View>
+      <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 16) }}>
+        <Pressable accessibilityRole="button" onPress={() => router.dismissTo('/home')}
+          style={{ minHeight: 48, backgroundColor: '#0877F9', borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: '#FFFFFF' }}>Về trang chủ</Text>
+        </Pressable>
+      </View>
     </View>
     <Sheet visible={!!question} title="Xem lại câu hỏi" close={() => setQuestionId(null)}>
       {data && question && <><ResultQuestion question={question} position={index + 1} data={data} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }}><TextAction label="Câu trước" icon="left" disabled={index <= 0} onPress={() => setQuestionId(data.questions[index - 1].id)} /><TextAction label="Câu tiếp" icon="right" disabled={index === data.questions.length - 1} onPress={() => setQuestionId(data.questions[index + 1].id)} /></View></>}

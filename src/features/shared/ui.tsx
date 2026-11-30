@@ -2,7 +2,18 @@ import { useState, type ReactNode, type ComponentProps } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { userMessage, type MessageContext } from './user-message';
-export const colors = { blue: '#0877F9', ink: '#111827', muted: '#4B5563', line: '#E5E7EB', surface: '#F3F4F6' };
+export const colors = {
+  blue: '#0877F9',
+  ink: '#111827',
+  muted: '#4B5563',
+  line: '#E5E7EB',
+  surface: '#F3F4F6',
+  green: '#28C76F',
+  red: '#FF3B30',
+  yellow: '#E1B60A',
+  cyan: '#00CFDD',
+  sky: '#85E0FF',
+};
 export function AppIcon({ name, size = 24, color = colors.blue }: { name: string; size?: number; color?: string }) {
   const icons: Record<string, NonNullable<ComponentProps<typeof SymbolView>['name']>> = {
     edit: { ios: 'pencil', android: 'edit', web: 'edit' },
@@ -21,6 +32,8 @@ export function AppIcon({ name, size = 24, color = colors.blue }: { name: string
     hidden: { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' },
     lock: { ios: 'lock.fill', android: 'lock', web: 'lock' },
     mail: { ios: 'envelope.fill', android: 'mail', web: 'mail' },
+    phone: { ios: 'phone.fill', android: 'phone', web: 'phone' },
+    calendar: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
   };
   return <SymbolView name={icons[name] ?? icons.study} size={size} tintColor={color} />;
 }

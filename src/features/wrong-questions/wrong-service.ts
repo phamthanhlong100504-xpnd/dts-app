@@ -22,14 +22,38 @@ export async function getWrongOverview(licenseClass: string): Promise<WrongOverv
   assertStudyScope(scope);
   const catalog = objectOf(catalogValue), overview = objectOf(overviewValue);
   if (catalog.licenseClass !== licenseClass || overview.licenseClass !== licenseClass) invalidStudy();
+  const rawQuestionsList = listOf(questionsValue);
   const chapters = listOf(catalog.chapters).map((row) => idOf(objectOf(row).chapterId));
-  const questions = listOf(questionsValue).map((value): WrongQuestion => {
+
+  // If wrong questions returned from API lack full options/questionText (e.g. lightweight index items),
+  // enrich them by loading question details from chapter catalogs.
+  let questionMap: Map<number, Record<string, unknown>> | null = null;
+  const needsEnrichment = rawQuestionsList.some((item) => {
+    const raw = objectOf(item);
+    return !raw.options || !raw.questionText;
+  });
+  if (needsEnrichment && rawQuestionsList.length > 0) {
+    const chapterGroups = await Promise.all(chapters.map(async (chapterId) => {
+      const rows = listOf(await learnerRequest<unknown>(`/api/practice/v1/questions/chapter/${chapterId}${query}`));
+      return rows.map((r) => objectOf(r));
+    }));
+    assertStudyScope(scope);
+    questionMap = new Map();
+    for (const r of chapterGroups.flat()) {
+      questionMap.set(idOf(r.id), r);
+    }
+  }
+
+  const questions = rawQuestionsList.map((value): WrongQuestion => {
     const row = objectOf(value), chapterId = idOf(row.chapterId);
     if (!chapters.includes(chapterId) || chapterId > 6) invalidStudy();
-    const question = questionOf({ ...row, id: row.questionId });
-    const previousAnswer = row.selectedAnswer == null ? null : textOf(row.selectedAnswer);
+    const detail = questionMap ? questionMap.get(idOf(row.questionId)) : null;
+    const merged = detail ? { ...detail, ...row, id: row.questionId } : { ...row, id: row.questionId };
+    const question = questionOf(merged);
+    const rawAnswer = row.selectedAnswer ?? row.lastWrongAnswer;
+    const previousAnswer = rawAnswer == null || rawAnswer === '' ? null : textOf(rawAnswer);
     if (previousAnswer && !question.choices.some((choice) => choice.key === previousAnswer)) invalidStudy();
-    const lastWrongAt = row.lastWrongAt == null ? null : textOf(row.lastWrongAt);
+    const lastWrongAt = row.lastWrongAt == null || row.lastWrongAt === '' ? null : textOf(row.lastWrongAt);
     if (lastWrongAt && !Number.isFinite(Date.parse(lastWrongAt))) invalidStudy();
     return { question, chapterId, previousAnswer, lastWrongAt,
       sourceNumber: row.sourceQuestionId == null ? null : idOf(row.sourceQuestionId) };

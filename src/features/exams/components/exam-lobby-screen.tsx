@@ -96,18 +96,36 @@ function PresetListContent() {
   const license = useLearnerSession((state) => state.session!.profile.selectedLicenseClass!);
   const loader = useCallback(() => getExamLobby(license, true), [license]);
   const { data, error, loading, reload } = useLearnerResource('preset-list', loader), insets = useSafeAreaInsets();
-  const palettes: Record<string, { bg: string; status: string }> = { PASSED: { bg: '#DCF5E6', status: 'Đã đạt' }, FAILED: { bg: '#FDE6E8', status: 'Chưa đạt' }, IN_PROGRESS: { bg: '#E5F0FF', status: 'Đang làm' }, NOT_STARTED: { bg: '#F0F2F5', status: 'Chưa làm' } };
-  function itemCard(item: Preset) { const palette = palettes[item.userStatus]; return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.title}, ${palette.status}`} onPress={() => router.push({ pathname: '/preset-exams/[presetId]', params: { presetId: item.id } })}
-    style={{ flex: 1, minWidth: 0, minHeight: 116, borderRadius: 15, paddingHorizontal: 8, paddingVertical: 18, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center' }}>
-    <Text style={{ fontSize: 16, lineHeight: 23, textAlign: 'center', fontWeight: '600', color: '#172338' }}>{item.title}</Text>
-  </Pressable>; }
-  return <><Stack.Screen options={{ title: `Đề thi hạng ${license}`, headerShown: true, headerTitleAlign: 'center' }} />
-    <ScrollView style={{ flex: 1, backgroundColor: '#FFFFFF' }} contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 24 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
-      {loading && <ActivityIndicator color="#0877F9" />}{error && <><Message>{error}</Message><AppButton secondary label="Thử lại" onPress={reload} /></>}
-      {data?.active && <ActiveAttemptCard active={data.active} onContinue={() => openSession(data.active!.examId, data.active!.title, data.active!.presetId)} />}
-      {data && data.items.length === 0 && <Text style={{ fontSize: 16, lineHeight: 25, color: '#4B5563' }}>Hạng này chưa có bộ đề được phát hành.</Text>}
-      {data && Array.from({ length: Math.ceil(data.items.length / 3) }, (_, row) => <View key={row} style={{ flexDirection: 'row', gap: 12, marginBottom: 14 }}>{Array.from({ length: 3 }, (_, col) => data.items[row * 3 + col] ? itemCard(data.items[row * 3 + col]) : <View key={`empty-${col}`} style={{ flex: 1 }} />)}</View>)}
-    </ScrollView></>;
+  const palettes: Record<string, { bg: string; text: string; status: string }> = {
+    PASSED: { bg: '#2ECC71', text: '#000000', status: 'Đã đạt' },
+    FAILED: { bg: '#FF3B30', text: '#000000', status: 'Chưa đạt' },
+    IN_PROGRESS: { bg: '#E5E7EB', text: '#000000', status: 'Đang làm' },
+    NOT_STARTED: { bg: '#E5E7EB', text: '#000000', status: 'Chưa làm' },
+  };
+  function itemCard(item: Preset) {
+    const palette = palettes[item.userStatus];
+    return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.title}, ${palette.status}`} onPress={() => router.push({ pathname: '/preset-exams/[presetId]', params: { presetId: item.id } })}
+      style={{ flex: 1, minWidth: 0, minHeight: 110, borderRadius: 14, paddingHorizontal: 8, paddingVertical: 18, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 16, lineHeight: 22, textAlign: 'center', fontWeight: '700', color: palette.text }}>{item.title}</Text>
+    </Pressable>;
+  }
+  return <>
+    <Stack.Screen options={{ title: `Đề thi hạng ${license}`, headerShown: true, headerTitleAlign: 'center' }} />
+    <View style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, paddingBottom: 24 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
+        {loading && <ActivityIndicator color="#0877F9" />}{error && <><Message>{error}</Message><AppButton secondary label="Thử lại" onPress={reload} /></>}
+        {data?.active && <ActiveAttemptCard active={data.active} onContinue={() => openSession(data.active!.examId, data.active!.title, data.active!.presetId)} />}
+        {data && data.items.length === 0 && <Text style={{ fontSize: 16, lineHeight: 25, color: '#4B5563' }}>Hạng này chưa có bộ đề được phát hành.</Text>}
+        {data && Array.from({ length: Math.ceil(data.items.length / 3) }, (_, row) => <View key={row} style={{ flexDirection: 'row', gap: 12, marginBottom: 14 }}>{Array.from({ length: 3 }, (_, col) => data.items[row * 3 + col] ? itemCard(data.items[row * 3 + col]) : <View key={`empty-${col}`} style={{ flex: 1 }} />)}</View>)}
+      </ScrollView>
+      <View style={{ paddingHorizontal: 18, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 16), backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#F0F2F5' }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Thi đề ngẫu nhiên" onPress={() => router.push('/exams')}
+          style={{ backgroundColor: '#62D288', borderRadius: 14, minHeight: 50, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: 17, fontWeight: '700', color: '#000000' }}>Đề ngẫu nhiên</Text>
+        </Pressable>
+      </View>
+    </View>
+  </>;
 }
 export function PresetExamInformationScreen() { const { presetId } = useLocalSearchParams<{ presetId: string }>(); return <StudyAccess><InformationContent presetId={presetId} /></StudyAccess>; }
 export default function ExamLobbyScreen({ presets = false }: { presets?: boolean }) { return <StudyAccess>{presets ? <PresetListContent /> : <InformationContent />}</StudyAccess>; }

@@ -19,8 +19,10 @@ function parse(value: unknown, scope: StudyScope): ChapterStudy {
     const row = objectOf(value);
     if (row.position !== index + 1 || idOf(row.chapterId) > 6) invalidStudy();
     const question = questionOf({ ...row, id: row.questionId });
-    if (row.previousWrongAnswer != null && !question.choices.some((choice) => choice.key === row.previousWrongAnswer)) invalidStudy();
-    return { ...question, previousWrongAnswer: row.previousWrongAnswer == null ? null : textOf(row.previousWrongAnswer) };
+    const rawWrongAnswer = row.previousWrongAnswer;
+    const previousWrongAnswer = rawWrongAnswer == null || rawWrongAnswer === '' ? null : textOf(rawWrongAnswer);
+    if (previousWrongAnswer != null && !question.choices.some((choice) => choice.key === previousWrongAnswer)) invalidStudy();
+    return { ...question, previousWrongAnswer };
   });
   uniqueIds(questions);
   if (questions.length !== idOf(raw.totalQuestions)) invalidStudy();
