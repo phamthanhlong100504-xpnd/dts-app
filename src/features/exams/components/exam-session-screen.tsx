@@ -95,9 +95,14 @@ function ExamContent({ id, title, presetId }: { id: string; title?: string; pres
     </SafeAreaView>
     <Sheet visible={exitOpen} title="Kết thúc bài thi?" close={() => { if (!state.busy) setExitOpen(false); }}>
       <View style={{ gap: 12 }}>
-        <Text style={{ fontSize: 15, color: '#4B5563', lineHeight: 23, textAlign: 'center', marginBottom: 4 }}>Đã lưu {data ? Object.keys(data.answers).length : 0}/{data?.totalQuestions ?? '—'} câu. Lựa chọn hiện tại sẽ được lưu khi nộp hoặc tạm dừng.</Text>
+        <Text style={{ fontSize: 15, color: '#4B5563', lineHeight: 23, textAlign: 'center', marginBottom: 4 }}>
+          {data?.mode === 'EXAM'
+            ? `Đã lưu ${data ? Object.keys(data.answers).length : 0}/${data?.totalQuestions ?? '—'} câu. Chế độ Thi thật không tạm dừng đồng hồ trên máy chủ.`
+            : `Đã lưu ${data ? Object.keys(data.answers).length : 0}/${data?.totalQuestions ?? '—'} câu. Lựa chọn hiện tại sẽ được lưu khi nộp hoặc tạm dừng.`}
+        </Text>
         <AppButton label="Nộp bài và chấm điểm" busy={state.busy} disabled={locked || data?.status !== 'IN_PROGRESS'} onPress={() => { void model.finish(); }} />
-        <AppButton secondary label="Lưu tạm và thoát" disabled={locked} onPress={() => { void pauseAndLeave(); }} />
+        {data?.mode !== 'EXAM' && <AppButton secondary label="Lưu tạm và thoát" disabled={locked} onPress={() => { void pauseAndLeave(); }} />}
+        {data?.mode === 'EXAM' && <AppButton secondary label="Thoát màn hình (giờ vẫn chạy)" disabled={state.busy} onPress={() => { setExitOpen(false); if (presetId) router.dismissTo({ pathname: '/preset-exams/[presetId]', params: { presetId } }); else router.dismissTo('/exams'); }} />}
         <AppButton secondary label="Tiếp tục làm bài" disabled={state.busy} onPress={() => { if (data?.status === 'PAUSED') void model.resume().then((next) => { if (next) setExitOpen(false); }); else setExitOpen(false); }} />
       </View>
     </Sheet>
