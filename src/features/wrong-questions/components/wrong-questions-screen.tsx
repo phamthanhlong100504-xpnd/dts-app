@@ -48,10 +48,10 @@ function WrongQuestionsContent({ licenseClass, initialFilter }: { licenseClass: 
             <Text className="text-center text-lg font-semibold text-gray-900">{data.total ? 'Không có câu nào trong bộ lọc này' : 'Bạn chưa có câu cần ôn'}</Text>
             <Text className="mt-2 text-center text-base leading-6 text-gray-600">Danh sách được cập nhật theo kết quả đã lưu trên hệ thống.</Text>
           </View> : undefined}
-        renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`Xem câu ${item.sourceNumber ?? item.question.id}`}
+        renderItem={({ item, index }) => <Pressable accessibilityRole="button" accessibilityLabel={`Xem câu ${index + 1}`}
           onPress={() => openQuestion(item.question.id)}
           className="rounded-2xl border border-gray-200 bg-gray-100 p-4" style={{ marginBottom: 16 }}>
-          <Text style={studyCardBodyText}>Câu {item.sourceNumber ?? item.question.id}: {item.question.text}</Text>
+          <Text style={studyCardBodyText}>Câu {index + 1}: {item.question.text}</Text>
         </Pressable>} />
     </View>
     <WrongQuestionNavigator rows={rows} open={navigatorOpen} close={() => setNavigatorOpen(false)}

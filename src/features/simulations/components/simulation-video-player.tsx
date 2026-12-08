@@ -3,7 +3,7 @@ import { AppState, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { requireMobileVideoUrl, simulationMessage } from '../simulation-api';
-import { actualMediaMs, SimulationMediaClock } from '../simulation-media-clock';
+import { actualMediaMs, completedSimulationMediaMs, simulationEndPauseDelay, simulationMediaMs, SimulationMediaClock } from '../simulation-media-clock';
 import { newSimulationEventId } from '../simulation-id';
 import { SimulationVideoFrame } from './simulation-video-frame';
 import { positionNativeVideo } from '../simulation-native-video';
@@ -35,7 +35,7 @@ export function SimulationVideoPlayer(props: SimulationVideoProps) {
   const clock = useRef(new SimulationMediaClock());
   const bufferingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [ready, setReady] = useState(false), [playing, setPlaying] = useState(false), [time, setTime] = useState(0), [localBusy, setLocalBusy] = useState(false), [failure, setFailure] = useState<unknown>(null);
-  const read = useCallback(() => actualMediaMs(player.currentTime), [player]);
+  const read = useCallback(() => simulationMediaMs(player.currentTime, callbacks.current.durationMs), [player]);
   const clearBufferingTimeout = useCallback(() => {
     if (bufferingTimeout.current !== null) clearTimeout(bufferingTimeout.current);
     bufferingTimeout.current = null;
@@ -51,7 +51,7 @@ export function SimulationVideoPlayer(props: SimulationVideoProps) {
     return () => { focused.current = false; generation.current++; fault('PAGE_EXIT'); player.pause(); };
   }, [fault, player]));
   useEffect(() => {
-    let live = true; quarantine.current = true; begun.current = false; ended.current = false; clock.current.clear(); player.pause();
+    let live = true; generation.current++; quarantine.current = true; begun.current = false; ended.current = false; clock.current.clear(); player.pause();
     async function load() {
       try {
         const uri = requireMobileVideoUrl(props.videoUrl, props.expiresAt ?? undefined);
@@ -83,7 +83,7 @@ export function SimulationVideoPlayer(props: SimulationVideoProps) {
         if (!value.isPlaying && begun.current && !ended.current && !quarantine.current && !callbacks.current.readOnly) {
           // Some native players emit playing=false before playToEnd. Only the actual end event can complete a scenario.
           const token = generation.current;
-          setTimeout(() => { if (focused.current && token === generation.current && begun.current && !ended.current && !quarantine.current && !player.playing && player.status === 'readyToPlay') fault('PAUSED'); }, 300);
+          setTimeout(() => { if (focused.current && token === generation.current && begun.current && !ended.current && !quarantine.current && !player.playing && player.status === 'readyToPlay') fault('PAUSED'); }, simulationEndPauseDelay(player.currentTime, player.duration));
         }
       }),
       player.addListener('timeUpdate', value => {
@@ -102,8 +102,13 @@ export function SimulationVideoPlayer(props: SimulationVideoProps) {
         if (!focused.current || ended.current) return;
         ended.current = true; setPlaying(false);
         if (callbacks.current.readOnly || !begun.current) return;
-        begun.current = false; quarantine.current = true;
-        try { void callbacks.current.onEnded(read()).catch(setFailure); } catch (error) { setFailure(error); }
+        clearBufferingTimeout();
+        try {
+          const ms = completedSimulationMediaMs(player.currentTime, player.duration, callbacks.current.durationMs);
+          const token = generation.current;
+          begun.current = false; quarantine.current = true;
+          void callbacks.current.onEnded(ms).catch(error => { if (focused.current && token === generation.current) setFailure(error); });
+        } catch (error) { fault('VIDEO_ERROR'); setFailure(error); }
       }),
       AppState.addEventListener('change', value => { if (value !== 'active') { fault('PAGE_EXIT'); player.pause(); } }),
     ];
@@ -114,7 +119,7 @@ export function SimulationVideoPlayer(props: SimulationVideoProps) {
     if (!focused.current || starting.current || !ready || current.busy) return;
     if (current.readOnly) { if (player.playing) player.pause(); else player.play(); return; }
     if (begun.current) return;
-    const token = generation.current;
+    const token = ++generation.current;
     starting.current = true; quarantine.current = true; setLocalBusy(true); setFailure(null); ended.current = false;
     try {
       requireMobileVideoUrl(current.videoUrl, current.expiresAt ?? undefined);
@@ -140,7 +145,11 @@ export function SimulationVideoPlayer(props: SimulationVideoProps) {
     if (props.readOnly) return;
     const timer = setInterval(() => {
       if (!begun.current || !focused.current || !player.playing || player.status !== 'readyToPlay' || !callbacks.current.active) return;
-      void callbacks.current.onHeartbeat(read).catch(error => { stop(); setFailure(error); callbacks.current.onFault('NETWORK'); });
+      const token = generation.current;
+      void callbacks.current.onHeartbeat(read).catch(error => {
+        if (!focused.current || token !== generation.current || ended.current || !begun.current) return;
+        stop(); setFailure(error); callbacks.current.onFault('NETWORK');
+      });
     }, props.heartbeatIntervalMs ?? 3000);
     return () => clearInterval(timer);
   }, [player, read, stop, props.heartbeatIntervalMs, props.readOnly]);

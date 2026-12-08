@@ -19,7 +19,7 @@ export function assertStudyScope(scope: Omit<StudyScope, 'bankVersion'>) {
 }
 function chapterPath(chapterId: number) {
   if (!Number.isInteger(chapterId) || chapterId < 1 || chapterId > 6) invalidStudy();
-  return `${prefix}/learning/chapters/${chapterId}`;
+  return `/api/progress/v1/learning/chapters/${chapterId}`;
 }
 function questionIn(data: ChapterStudy, questionId: number): StudyQuestion {
   assertStudyScope(data.scope);
@@ -27,13 +27,9 @@ function questionIn(data: ChapterStudy, questionId: number): StudyQuestion {
   if (!question) invalidStudy();
   return question;
 }
-const LOCAL_REVIEW_PREFIX = 'local-review:';
-function isLocalReview(data: ChapterStudy): boolean {
-  return data.mode === 'review' && typeof data.reviewSessionId === 'string' && data.reviewSessionId.startsWith(LOCAL_REVIEW_PREFIX);
-}
 function reviewPath(data: ChapterStudy) {
   if (!data.reviewSessionId || data.mode !== 'review') invalidStudy();
-  return `${chapterPath(data.chapterId)}/review-sessions/${encodeURIComponent(data.reviewSessionId)}`;
+  return `${prefix}/learning/chapters/${data.chapterId}/review-sessions/${encodeURIComponent(data.reviewSessionId)}`;
 }
 function validateSnapshot(current: ChapterStudy, next: ChapterStudy) {
   if (current.scope.bankVersion !== next.scope.bankVersion || current.reviewSessionId !== next.reviewSessionId ||
@@ -54,7 +50,7 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
   const query = '?licenseClass=' + encodeURIComponent(licenseClass);
   const [rawCatalog, rawOverview] = await Promise.all([
     learnerRequest<unknown>(prefix + '/questions/learning-catalog' + query),
-    learnerRequest<unknown>(prefix + '/learning/chapters' + query),
+    learnerRequest<unknown>('/api/progress/v1/learning/chapters' + query),
   ]);
   ensureCurrent(); assertStudyScope(scope);
   const catalog = objectOf(rawCatalog), overview = objectOf(rawOverview);
@@ -74,7 +70,6 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
     const keep = existing?.mode === 'review' && existing.scope.version === scope.version &&
       existing.scope.bankVersion === bankVersion && existing.scope.userId === scope.userId &&
       existing.scope.licenseClass === licenseClass && existing.chapterId === chapterId ? existing : null;
-    if (keep && isLocalReview(keep)) return keep;
     ensureCurrent(); assertStudyScope(scope);
     const references = listOf(await learnerRequest<unknown>(`${prefix}/questions/chapter/${chapterId}${query}`)).map((value) => {
       if (objectOf(value).chapter !== chapterId) invalidStudy();
@@ -82,20 +77,17 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
     });
     if (references.length !== total) invalidStudy();
     ensureCurrent(); assertStudyScope(scope);
-    let raw: unknown;
-    try {
-      raw = keep ? await learnerRequest<unknown>(reviewPath(keep)) :
-        await learnerRequest<unknown>(path + '/review-sessions', { method: 'POST', body: JSON.stringify({ licenseClass }) });
-    } catch (error) {
-      if (!keep && error instanceof DtsApiError && (error.status === 404 || error.status === 500 || error.status === 503)) {
-        return {
-          ...base, mode: 'review', status: 'IN_PROGRESS', reviewSessionId: `${LOCAL_REVIEW_PREFIX}${chapterId}`,
-          questions: references, answers: {}, currentQuestionId: references[0].id,
-        };
-      }
-      throw error;
-    }
+    const started = keep ? null : objectOf(await learnerRequest<unknown>(
+      `${prefix}/learning/chapters/${chapterId}/review-sessions`,
+      { method: 'POST', body: JSON.stringify({ licenseClass }) },
+    ));
     ensureCurrent(); assertStudyScope(scope);
+    const sessionId = textOf(keep?.reviewSessionId ?? started?.reviewSessionId);
+    const raw = await learnerRequest<unknown>(
+      `${prefix}/learning/chapters/${chapterId}/review-sessions/${encodeURIComponent(sessionId)}`,
+    );
+    ensureCurrent(); assertStudyScope(scope);
+    if (objectOf(raw).reviewSessionId !== sessionId) invalidStudy();
     const result = reviewOf(raw, base, references);
     if (result.questions.length !== total) invalidStudy();
     if (keep) validateSnapshot(keep, result);
@@ -116,11 +108,12 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
   for (const value of listOf(rawAnswers)) {
     const id = idOf(objectOf(value).questionId);
     const question = questions.find((item) => item.id === id);
-    if (!question || answers[id]) continue;
+    if (!question || answers[id]) invalidStudy();
     answers[id] = answerOf(value, question, true);
   }
   const learnedCount = Object.keys(answers).length;
-  const computedStatus: ChapterStudy['status'] = learnedCount >= questions.length ? 'COMPLETED' : learnedCount > 0 ? 'IN_PROGRESS' : 'NOT_STARTED';
+  if (learnedCount !== progress.learnedQuestions || progress.totalQuestions !== questions.length) invalidStudy();
+  const computedStatus = progress.status as ChapterStudy['status'];
   const resumeId = progress.resumeQuestionId == null ? null : idOf(progress.resumeQuestionId);
   const validResumeId = resumeId !== null && questions.some((question) => question.id === resumeId) ? resumeId : null;
   return { ...base, mode, status: computedStatus, reviewSessionId: null, questions, answers,
@@ -151,29 +144,24 @@ function reviewOf(value: unknown, base: Pick<ChapterStudy, 'scope' | 'chapterId'
     reviewSessionId: textOf(raw.reviewSessionId), questions, answers, currentQuestionId };
 }
 
+async function readReviewStudy(data: ChapterStudy): Promise<ChapterStudy> {
+  assertStudyScope(data.scope);
+  const raw = await learnerRequest<unknown>(reviewPath(data));
+  assertStudyScope(data.scope);
+  const next = reviewOf(raw, data, data.questions);
+  validateSnapshot(data, next);
+  return next;
+}
+
 export async function submitStudyAnswer(data: ChapterStudy, questionId: number, selectedAnswer: string): Promise<ChapterStudy> {
   const question = questionIn(data, questionId);
   if (!question.choices.some((choice) => choice.key === selectedAnswer)) invalidStudy();
   if (data.mode === 'review') {
-    if (isLocalReview(data)) {
-      if (!question.referenceAnswer) invalidStudy();
-      const answer = {
-        questionId,
-        selectedAnswer,
-        isCorrect: selectedAnswer === question.referenceAnswer,
-        correctAnswer: question.referenceAnswer,
-        explanation: question.explanation,
-        answeredAt: new Date().toISOString(),
-      };
-      const answers = { ...data.answers, [questionId]: answer };
-      const status = Object.keys(answers).length >= data.questions.length ? 'COMPLETED' : 'IN_PROGRESS';
-      return { ...data, currentQuestionId: questionId, answers, status };
-    }
-    const raw = await learnerRequest<unknown>(reviewPath(data) + '/answers', {
+    await learnerRequest<unknown>(reviewPath(data) + '/answers', {
       method: 'POST', body: JSON.stringify({ questionId, selectedAnswer }),
-    });
+    }, 'plain');
     assertStudyScope(data.scope);
-    const next = reviewOf(raw, data, data.questions);
+    const next = await readReviewStudy(data);
     validateSnapshot(data, next);
     if (next.answers[questionId]?.selectedAnswer !== selectedAnswer) invalidStudy();
     return next;
@@ -203,12 +191,12 @@ export async function submitStudyAnswer(data: ChapterStudy, questionId: number, 
 export async function saveStudyCursor(data: ChapterStudy, questionId: number): Promise<ChapterStudy> {
   questionIn(data, questionId);
   if (data.mode === 'review') {
-    if (data.status === 'COMPLETED' || isLocalReview(data)) return { ...data, currentQuestionId: questionId };
-    const raw = await learnerRequest<unknown>(reviewPath(data) + '/cursor', {
+    if (data.status === 'COMPLETED') return { ...data, currentQuestionId: questionId };
+    await learnerRequest<unknown>(reviewPath(data) + '/cursor', {
       method: 'PUT', body: JSON.stringify({ currentQuestionId: questionId }),
-    });
+    }, 'plain');
     assertStudyScope(data.scope);
-    const next = reviewOf(raw, data, data.questions);
+    const next = await readReviewStudy(data);
     validateSnapshot(data, next);
     if (next.currentQuestionId !== questionId) invalidStudy();
     return next;
@@ -229,12 +217,9 @@ export async function finishStudy(data: ChapterStudy): Promise<ChapterStudy> {
     validateSnapshot(data, next);
     return next;
   }
-  if (isLocalReview(data)) {
-    return { ...data, status: 'COMPLETED' };
-  }
-  const raw = await learnerRequest<unknown>(reviewPath(data) + '/finish', { method: 'POST' });
+  await learnerRequest<unknown>(reviewPath(data) + '/finish', { method: 'POST' }, 'plain');
   assertStudyScope(data.scope);
-  const next = reviewOf(raw, data, data.questions);
+  const next = await readReviewStudy(data);
   validateSnapshot(data, next);
   if (next.status !== 'COMPLETED') invalidStudy();
   return next;

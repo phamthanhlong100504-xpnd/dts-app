@@ -38,7 +38,7 @@ async function openAllStudy(mode: StudyMode, licenseClass: string, existing: Cha
   const query = '?licenseClass=' + encodeURIComponent(licenseClass);
   const [rawCatalog, rawProgress] = await Promise.all([
     learnerRequest<unknown>('/api/practice/v1/questions/learning-catalog' + query),
-    learnerRequest<unknown>('/api/practice/v1/learning/chapters' + query),
+    learnerRequest<unknown>('/api/progress/v1/learning/chapters' + query),
   ]);
   ensureCurrent(); assertStudyScope(scope);
   const catalog = objectOf(rawCatalog), progress = objectOf(rawProgress), bankVersion = textOf(catalog.bankVersion);

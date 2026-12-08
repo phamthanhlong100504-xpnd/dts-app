@@ -7,18 +7,19 @@ import { StudyLicensePicker } from '../../session/components/study-license-picke
 import { useLearnerSession } from '../../session/session-store';
 import { useLearnerResource } from '../../session/use-learner-resource';
 import { SimulationHistoryList } from '../../simulations/components/simulation-history-list';
-import { getHistoryOverview, type HistoryItem } from '../history-service';
+import { getHistoryOverview, practiceSourceId, type HistoryItem } from '../history-service';
 import { historyCalendarDate, historyDate, historyDuration, historyTitle } from '../history-format';
 import { HistoryEmpty, HistoryPagination, HistoryReadError, HistorySummary, HistoryTabs, type HistoryMode, type HistoryModule } from './history-presentation';
 
 function HistoryCard({ item }: { item: HistoryItem }) {
   const passed = item.result === 'PASSED';
+  const canOpen = !!practiceSourceId(item) && item.reviewAvailable !== false;
   // History supplies the total and correct count, not an answered-wrong count.
   // This remainder includes unanswered questions, so label it "chưa đúng".
   const notCorrect = item.correctCount !== null && item.questionCount !== null ? item.questionCount - item.correctCount : null;
-  return <Pressable accessibilityRole="button"
+  return <Pressable accessibilityRole="button" disabled={!canOpen} accessibilityState={{ disabled: !canOpen }}
     onPress={() => router.push({ pathname: '/history/[resultId]', params: { resultId: item.id } })}
-    accessibilityLabel={`${historyTitle(item)}, Hạng ${item.licenseClass}, ${passed ? 'Đạt' : 'Chưa đạt'}, ${historyDate(item.completedAt)}. Xem bài làm`}
+    accessibilityLabel={`${historyTitle(item)}, Hạng ${item.licenseClass}, ${passed ? 'Đạt' : 'Chưa đạt'}, ${historyDate(item.completedAt)}. ${canOpen ? 'Xem bài làm' : 'Chưa thể xem lại bài làm'}`}
     className="mb-3 rounded-2xl border border-blue-300 bg-white p-4">
     <View className="flex-row items-start">
       <View className="mr-3 pt-0.5">
@@ -41,8 +42,9 @@ function HistoryCard({ item }: { item: HistoryItem }) {
         <SymbolView name={{ ios: 'xmark.circle', android: 'cancel', web: 'cancel' }} size={21} tintColor="#EF4444" />
         <Text className="ml-2 flex-1 text-base text-gray-900">{notCorrect ?? '—'} chưa đúng</Text>
       </View>
-      <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={17} tintColor="#111827" />
+      {canOpen && <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={17} tintColor="#111827" />}
     </View>
+    {!canOpen && <Text className="mt-3 text-sm text-gray-600">Bài làm này hiện chưa hỗ trợ xem lại.</Text>}
     <View className="mt-4 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <View className="flex-row items-center">
         <SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} size={20} tintColor="#0877F9" />

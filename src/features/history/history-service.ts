@@ -36,8 +36,9 @@ function optionalNumber(value: unknown): number | null {
 function itemOf(value: unknown, licenseClass: string): HistoryItem {
   const raw = objectOf(value);
   if (!['RANDOM_EXAM', 'PRESET_EXAM'].includes(String(raw.activityType)) || raw.licenseClass !== licenseClass ||
-    raw.targetType !== 'EXAM' || !['PASSED', 'FAILED'].includes(String(raw.result)) || raw.resultAvailable !== true ||
-    (raw.reviewAvailable !== null && typeof raw.reviewAvailable !== 'boolean')) invalidStudy();
+    raw.targetType !== 'EXAM' || !['PASSED', 'FAILED'].includes(String(raw.result)) ||
+    (raw.resultAvailable != null && typeof raw.resultAvailable !== 'boolean') ||
+    (raw.reviewAvailable != null && typeof raw.reviewAvailable !== 'boolean')) invalidStudy();
   const completedAt = textOf(raw.completedAt);
   if (!Number.isFinite(Date.parse(completedAt))) invalidStudy();
   const correctCount = raw.correctCount == null ? null : countOf(raw.correctCount);
@@ -48,8 +49,9 @@ function itemOf(value: unknown, licenseClass: string): HistoryItem {
     activityType: raw.activityType as HistoryActivity, title: optionalText(raw.displayTitle), licenseClass,
     correctCount, questionCount, result: raw.result as HistoryItem['result'], score: optionalNumber(raw.score),
     maxScore: optionalNumber(raw.maxScore), durationSeconds: raw.durationSeconds == null ? null : countOf(raw.durationSeconds),
-    completedAt, resultAvailable: true, reviewAvailable: raw.reviewAvailable as boolean | null,
-    sourceResult: source ? { sourceType: textOf(source.sourceType), sourceId: resultIdOf(source.sourceId), resultPath: textOf(source.resultPath) } : null };
+    completedAt, resultAvailable: raw.resultAvailable === true, reviewAvailable: raw.reviewAvailable == null ? null : raw.reviewAvailable as boolean,
+    sourceResult: source && source.sourceType != null && source.sourceId != null && source.resultPath != null
+      ? { sourceType: textOf(source.sourceType), sourceId: resultIdOf(source.sourceId), resultPath: textOf(source.resultPath) } : null };
 }
 export function practiceSourceId(item: HistoryItem): string | null {
   const source = item.sourceResult;
@@ -71,7 +73,8 @@ async function pageOf(licenseClass: string, filters: HistoryFilters, from: strin
   const raw = objectOf(await learnerRequest<unknown>(prefix + queryFor(licenseClass, filters, from, page, size, outcome), {}, 'plain'));
   const items = listOf(raw.content).map((value) => itemOf(value, licenseClass));
   const total = countOf(raw.totalElements), totalPages = countOf(raw.totalPages);
-  if (raw.number !== page || raw.size !== size || items.length > size || new Set(items.map((item) => item.id)).size !== items.length ||
+  const number = raw.number ?? raw.pageNumber ?? raw.page, pageSize = raw.size ?? raw.pageSize;
+  if (number !== page || pageSize !== size || items.length > size || new Set(items.map((item) => item.id)).size !== items.length ||
     items.some((item) => item.activityType !== filters.activity || outcome !== 'ALL' && item.result !== outcome) ||
     totalPages !== Math.ceil(total / size) || (total === 0 && items.length > 0)) invalidStudy();
   return { items, page, total, totalPages };

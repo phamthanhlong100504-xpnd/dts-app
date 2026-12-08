@@ -9,6 +9,7 @@ import { AppButton, Message } from '../../shared/ui';
 import { getExamLobby, getExamSetup, getExamSession, pauseOrResumeExam, startExam, type ActiveExam, type ExamMode, type Preset } from '../exam-service';
 import { clock, modeLabel } from '../exam-format';
 import { ExamIcon } from './exam-ui';
+import { ExamDepartureNotice } from './exam-departure-notice';
 
 function openSession(id: string, title: string, presetId?: string | null) {
   router.push({ pathname: '/practice/exam/[examId]', params: { examId: id, title, ...(presetId ? { presetId } : {}) } });
@@ -37,6 +38,9 @@ export function ModeChoices({ value, disabled, onChange }: { value: ExamMode; di
   </View>;
 }
 function InformationContent({ presetId }: { presetId?: string }) {
+  const { departureNotice } = useLocalSearchParams<{ departureNotice?: string }>();
+  const notice = typeof departureNotice === 'string' ? departureNotice.slice(0, 320) : null;
+  const dismissNotice = useCallback(() => router.setParams({ departureNotice: undefined }), []);
   const license = useLearnerSession((state) => state.session!.profile.selectedLicenseClass!);
   const loader = useCallback(() => getExamSetup(license, presetId), [license, presetId]);
   const { data, error: loadError, loading, reload } = useLearnerResource('exam-setup:' + (presetId ?? 'random'), loader);
@@ -44,11 +48,12 @@ function InformationContent({ presetId }: { presetId?: string }) {
   const lock = useRef(false), alive = useRef(true), insets = useSafeAreaInsets();
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const title = data?.preset?.title ?? (presetId ? 'Thông tin bộ đề' : `Đề ngẫu nhiên hạng ${license}`);
-  const activeHere = !!data?.active && (presetId ? data.active.presetId === presetId : !data.active.presetId);
+  const activeHere = !!data?.active && (presetId ? data.active.presetId === presetId : data.active.presetKnown && !data.active.presetId);
   const selectedMode = activeHere ? data!.active!.mode : mode;
   function refresh() { setError(null); setUncertain(false); reload(); }
   async function begin(resume = false) {
     if (lock.current || !data || uncertain) return;
+    dismissNotice();
     lock.current = true; setBusy(true); setError(null);
     const ensureCurrent = () => { if (!alive.current) throw new Error('Màn hình đã đóng.'); };
     try {
@@ -89,6 +94,7 @@ function InformationContent({ presetId }: { presetId?: string }) {
       <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 16), borderTopWidth: 1, borderTopColor: '#EEF0F4' }}>
         <AppButton label={activeHere ? 'TIẾP TỤC LÀM BÀI' : 'BẮT ĐẦU THI'} busy={busy} disabled={!data || loading || uncertain || (!!data.active && !activeHere)} onPress={() => { void begin(activeHere); }} />
       </View>
+      {notice && <ExamDepartureNotice key={notice} message={notice} onDismiss={dismissNotice} bottom={Math.max(insets.bottom, 16) + 76} />}
     </View>
   </>;
 }

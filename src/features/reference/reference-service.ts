@@ -44,7 +44,7 @@ async function loadPlainSignGroups(scopeKey: string): Promise<SignGroup[]> {
   if (cachedSignGroups?.key === scopeKey) return cachedSignGroups.groups;
   const groups = await Promise.all(DEFAULT_SIGN_GROUPS.map(async (g) => {
     const params = new URLSearchParams({ page: '0', size: '1', group: g.code });
-    const raw = objectOf(await learnerRequest('/api/practice/v1/traffic-signs?' + params, {}, 'plain'));
+    const raw = objectOf(await learnerRequest('/api/content-builder/v1/traffic-signs?' + params, {}, 'plain'));
     const data = unwrapEnvelope(raw);
     const items = listOf(data.content ?? data.items);
     const first = items[0] ? objectOf(items[0]) : null;
@@ -58,14 +58,16 @@ async function loadPlainSignGroups(scopeKey: string): Promise<SignGroup[]> {
 export async function getSigns(group: string, query: string, page: number) {
   const current = scope(); if (!Number.isSafeInteger(page) || page < 0) invalidStudy();
   const params = new URLSearchParams({ page: String(page), size: '20' }); if (group) params.set('group', group); if (query.trim()) params.set('q', query.trim());
-  const raw = unwrapEnvelope(objectOf(await learnerRequest('/api/practice/v1/traffic-signs?' + params, {}, 'plain'))); assertStudyScope(current);
+  const raw = unwrapEnvelope(objectOf(await learnerRequest('/api/content-builder/v1/traffic-signs?' + params, {}, 'plain'))); assertStudyScope(current);
   const rawList = raw.items ?? raw.content;
   const items = listOf(rawList).map(signOf), total = countOf(raw.totalElements), pages = countOf(raw.totalPages);
-  const pageNumber = raw.page ?? raw.number;
-  if (pageNumber !== page || raw.size !== 20 || items.length > 20 || new Set(items.map((s) => s.id)).size !== items.length || pages !== Math.ceil(total / 20) || group && items.some((s) => s.groupCode !== group)) invalidStudy();
+  const pageNumber = raw.pageNumber ?? raw.page ?? raw.number;
+  const pageSize = raw.pageSize ?? raw.size;
+  if (pageNumber !== page || pageSize !== 20 || items.length > 20 || new Set(items.map((s) => s.id)).size !== items.length || pages !== Math.ceil(total / 20) || group && items.some((s) => s.groupCode !== group)) invalidStudy();
   const groups = Array.isArray(raw.groups)
     ? listOf(raw.groups).map((value) => { const g = objectOf(value); return { code: textOf(g.groupCode), name: textOf(g.groupName), total: countOf(g.totalElements) }; })
     : await loadPlainSignGroups(`${current.version}:${current.userId}`);
+  assertStudyScope(current);
   const firstRaw = Array.isArray(rawList) && rawList[0] ? objectOf(rawList[0]) : null;
   const bankVersion = typeof raw.bankVersion === 'string' && raw.bankVersion ? raw.bankVersion :
     (firstRaw && typeof firstRaw.bankVersion === 'string' && firstRaw.bankVersion ? firstRaw.bankVersion : 'dts-traffic-signs-v1');
@@ -73,7 +75,7 @@ export async function getSigns(group: string, query: string, page: number) {
 }
 export async function getSign(id: string) {
   const current = scope();
-  const raw = unwrapEnvelope(objectOf(await learnerRequest('/api/practice/v1/traffic-signs/' + encodeURIComponent(id), {}, 'plain')));
+  const raw = unwrapEnvelope(objectOf(await learnerRequest('/api/content-builder/v1/traffic-signs/' + encodeURIComponent(id), {}, 'plain')));
   assertStudyScope(current);
   const value = signOf(raw);
   if (value.id !== id) invalidStudy();
@@ -90,12 +92,12 @@ export async function getMediaImage(id: string) {
 export type Tip = { id: string; title: string; quickRule: string; explanation: string };
 export async function getTips() {
   const current = scope();
-  const first = unwrapEnvelope(objectOf(await learnerRequest('/api/practice/v1/memory-tips?page=0&size=100', {}, 'plain')));
+  const first = unwrapEnvelope(objectOf(await learnerRequest('/api/content-builder/v1/memory-tips?bankVersion=dts-2026-600-v1&page=0&size=100', {}, 'plain')));
   assertStudyScope(current);
   const allRaw = [...listOf(first.items ?? first.content)];
   const totalPages = typeof first.totalPages === 'number' && Number.isSafeInteger(first.totalPages) ? first.totalPages : 1;
   for (let p = 1; p < totalPages; p++) {
-    const next = unwrapEnvelope(objectOf(await learnerRequest(`/api/practice/v1/memory-tips?page=${p}&size=100`, {}, 'plain')));
+    const next = unwrapEnvelope(objectOf(await learnerRequest(`/api/content-builder/v1/memory-tips?bankVersion=dts-2026-600-v1&page=${p}&size=100`, {}, 'plain')));
     assertStudyScope(current);
     allRaw.push(...listOf(next.items ?? next.content));
   }

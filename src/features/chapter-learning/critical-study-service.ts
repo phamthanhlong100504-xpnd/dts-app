@@ -54,7 +54,7 @@ export async function openCriticalStudy(mode: StudyMode, licenseClass: string, e
   const query = '?licenseClass=' + encodeURIComponent(licenseClass);
   const [catalogValue, questionsValue, overviewValue] = await Promise.all([
     learnerRequest<unknown>('/api/practice/v1/questions/learning-catalog' + query),
-    learnerRequest<unknown>(prefix + query), learnerRequest<unknown>(prefix + '/overview' + query),
+    learnerRequest<unknown>(prefix + query), learnerRequest<unknown>('/api/progress/v1/questions/critical/overview' + query),
   ]);
   ensureCurrent(); assertStudyScope(scope);
   const catalog = objectOf(catalogValue), overview = objectOf(overviewValue);

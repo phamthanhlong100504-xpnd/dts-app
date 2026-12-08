@@ -11,6 +11,7 @@ import { useExamSession } from '../use-exam-session';
 import { clock } from '../exam-format';
 import { ExamIcon, QuestionGrid, Sheet, TextAction } from './exam-ui';
 import type { ExamSession } from '../exam-service';
+import { ExamDepartureNotice } from './exam-departure-notice';
 
 export function answerColor(data: ExamSession, id: number) {
   if (data.mode === 'PRACTICE' && data.feedback[String(id)]) return data.feedback[String(id)].isCorrect ? '#24A267' : '#E35D68';
@@ -48,6 +49,7 @@ function ExamContent({ id, title, presetId }: { id: string; title?: string; pres
   const index = data?.questions.findIndex((q) => q.id === data.currentQuestionId) ?? -1;
   const displayTitle = title || `Bài thi hạng ${license}`;
   const locked = state.busy || state.loading || state.needsReload;
+  const dismissNotice = useCallback(() => model.dismissNotice(state.notice ?? undefined), [model, state.notice]);
   const remaining = data?.remainingTimeMs == null ? null : Math.max(0, data.remainingTimeMs - (data.status === 'IN_PROGRESS' ? now - data.observedAt : 0));
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useFocusEffect(useCallback(() => { const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setExitOpen(true); return true; }); return () => subscription.remove(); }, []));
@@ -59,6 +61,13 @@ function ExamContent({ id, title, presetId }: { id: string; title?: string; pres
     if (!next || next.status === 'COMPLETED' || next.status === 'TIMEOUT') return;
     if (presetId) router.dismissTo({ pathname: '/preset-exams/[presetId]', params: { presetId } });
     else router.dismissTo('/exams');
+  }
+  async function leaveExam() {
+    const result = await model.leaveExam();
+    if (!result || ['COMPLETED', 'TIMEOUT'].includes(result.session.status)) return;
+    setExitOpen(false);
+    if (presetId) router.dismissTo({ pathname: '/preset-exams/[presetId]', params: { presetId, departureNotice: result.notice } });
+    else router.dismissTo({ pathname: '/exams', params: { departureNotice: result.notice } });
   }
   const feedback = data?.mode === 'PRACTICE' ? data.feedback[String(data.currentQuestionId)] : null;
   const checked = !!feedback && feedback.selectedAnswer === state.selectedAnswer;
@@ -92,17 +101,19 @@ function ExamContent({ id, title, presetId }: { id: string; title?: string; pres
           <TextAction label={canNext ? nextQuestion ? 'Câu tiếp' : 'Nộp bài' : 'Kiểm tra'} icon={canNext ? nextQuestion ? 'right' : 'submit' : 'check'} color={canNext ? '#111827' : '#16A34A'} disabled={locked || (!canNext && !state.selectedAnswer)} onPress={() => { if (!canNext) void model.check(); else if (nextQuestion) void model.move(nextQuestion.id); else setExitOpen(true); }} />
         </View>
       </>}
+      {state.notice && <ExamDepartureNotice key={state.notice} message={state.notice} onDismiss={dismissNotice} bottom={Math.max(insets.bottom, 10) + 70} />}
     </SafeAreaView>
     <Sheet visible={exitOpen} title="Kết thúc bài thi?" close={() => { if (!state.busy) setExitOpen(false); }}>
       <View style={{ gap: 12 }}>
         <Text style={{ fontSize: 15, color: '#4B5563', lineHeight: 23, textAlign: 'center', marginBottom: 4 }}>
           {data?.mode === 'EXAM'
-            ? `Đã lưu ${data ? Object.keys(data.answers).length : 0}/${data?.totalQuestions ?? '—'} câu. Chế độ Thi thật không tạm dừng đồng hồ trên máy chủ.`
+            ? `Đã lưu ${data ? Object.keys(data.answers).length : 0}/${data?.totalQuestions ?? '—'} câu. Đồng hồ tiếp tục chạy. Rời ứng dụng được ghi nhận theo quy định của bài thi.`
             : `Đã lưu ${data ? Object.keys(data.answers).length : 0}/${data?.totalQuestions ?? '—'} câu. Lựa chọn hiện tại sẽ được lưu khi nộp hoặc tạm dừng.`}
         </Text>
         <AppButton label="Nộp bài và chấm điểm" busy={state.busy} disabled={locked || data?.status !== 'IN_PROGRESS'} onPress={() => { void model.finish(); }} />
-        {data?.mode !== 'EXAM' && <AppButton secondary label="Lưu tạm và thoát" disabled={locked} onPress={() => { void pauseAndLeave(); }} />}
-        {data?.mode === 'EXAM' && <AppButton secondary label="Thoát màn hình (giờ vẫn chạy)" disabled={state.busy} onPress={() => { setExitOpen(false); if (presetId) router.dismissTo({ pathname: '/preset-exams/[presetId]', params: { presetId } }); else router.dismissTo('/exams'); }} />}
+        {data?.mode === 'EXAM'
+          ? <AppButton secondary label="Rời bài thi" disabled={state.busy || state.loading} onPress={() => { void leaveExam(); }} />
+          : <AppButton secondary label="Lưu tạm và thoát" disabled={locked} onPress={() => { void pauseAndLeave(); }} />}
         <AppButton secondary label="Tiếp tục làm bài" disabled={state.busy} onPress={() => { if (data?.status === 'PAUSED') void model.resume().then((next) => { if (next) setExitOpen(false); }); else setExitOpen(false); }} />
       </View>
     </Sheet>

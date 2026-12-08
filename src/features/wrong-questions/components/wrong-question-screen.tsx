@@ -14,7 +14,7 @@ import { createWrongQuestionSwipe } from '../wrong-question-swipe';
 import type { StudyAnswer } from '../../chapter-learning/study-types';
 import { QuestionImage } from '../../chapter-learning/components/question-image';
 import { splitExplanationParagraphs } from '../../chapter-learning/components/chapter-question-content';
-import { isWrongFilter, type WrongFilter, type WrongQuestion, type WrongReading } from '../wrong-service';
+import { isWrongFilter, wrongQuestionPosition, type WrongFilter, type WrongQuestion, type WrongReading } from '../wrong-service';
 
 export function WrongQuestionContent({ row, data, grade, busy, resolved, needsReload, error, onAnswer, onReload, onSkip, onMove }: {
   row: WrongQuestion; data: WrongReading; grade: StudyAnswer | null; busy: boolean; resolved: boolean;
@@ -31,7 +31,7 @@ export function WrongQuestionContent({ row, data, grade, busy, resolved, needsRe
     <ScrollView className="flex-1" contentInsetAdjustmentBehavior="never"
       contentContainerStyle={{ padding: 20, paddingBottom: 16 }}>
       <Text className="mb-4 text-gray-900" style={{ ...questionText, fontWeight: '600', lineHeight: 27 }}>
-        Câu {row.sourceNumber ?? question.id}: {question.text}
+        Câu {wrongQuestionPosition(data.questions, question.id)}: {question.text}
       </Text>
       <QuestionImage question={question} scope={data.scope} />
       {question.choices.map((choice) => {
@@ -98,7 +98,7 @@ function ReadingResource({ questionId, filter, licenseClass }: { questionId: num
         <Pressable accessibilityRole="button" onPress={() => { void model.load(); }} className="mt-3 min-h-11 justify-center"><Text className="text-base font-semibold text-blue-700">Thử lại</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={() => backToList(filter)} className="mt-2 min-h-11 justify-center"><Text className="text-base font-semibold text-blue-700">Về danh sách câu sai</Text></Pressable>
       </View>}
-    <WrongQuestionNavigator rows={rows} currentId={state.row?.question.id} open={navigatorOpen}
+    <WrongQuestionNavigator rows={rows} numberingRows={state.data?.questions} currentId={state.row?.question.id} open={navigatorOpen}
       close={() => setNavigatorOpen(false)} disabled={locked} onSelect={(id) => { model.selectQuestion(id); }} />
   </>;
 }

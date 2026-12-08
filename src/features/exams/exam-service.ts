@@ -6,7 +6,7 @@ import { countOf, idOf, invalidStudy, listOf, objectOf, questionOf, textOf, uniq
 import type { StudyQuestion, StudyScope } from '../chapter-learning/study-types';
 export type ExamMode = 'EXAM' | 'PRACTICE';
 export type ExamConfig = { examType: string; totalQuestions: number; durationMinutes: number; passingScore: number; criticalQuestionCount: number };
-export type ActiveExam = { examId: string; examType: string; mode: ExamMode; status: 'IN_PROGRESS' | 'PAUSED'; totalQuestions: number; answeredCount: number; currentPosition: number; remainingTimeMs: number | null; presetId: string | null; title: string };
+export type ActiveExam = { examId: string; examType: string; mode: ExamMode; status: 'IN_PROGRESS' | 'PAUSED'; totalQuestions: number; answeredCount: number; currentPosition: number; remainingTimeMs: number | null; presetId: string | null; presetKnown: boolean; title: string };
 export type Preset = { id: string; title: string; code: string; licenseClass: string; totalQuestions: number; durationSeconds: number; userStatus: string; latestAttempt: { sessionId: string; status: string } | null };
 export type ExamSession = { scope: StudyScope; examId: string; examType: string; mode: ExamMode; status: string; totalQuestions: number; questions: StudyQuestion[]; answers: Record<string, string>; currentQuestionId: number; remainingTimeMs: number | null; observedAt: number; feedback: Record<string, { selectedAnswer: string; correctAnswer: string; isCorrect: boolean; explanation: string }> };
 export type ExamResult = { scope: StudyScope; examId: string; examType: string; mode: ExamMode; status: string; total: number; correct: number; wrong: number; unanswered: number; passed: boolean; durationMinutes: number | null; elapsedTimeMs: number | null; questions: (StudyQuestion & { selectedAnswer: string | null; isCorrect: boolean })[] };
@@ -20,7 +20,7 @@ export async function getExamLobby(license: string, presets = false) {
   const [configRaw, activeRaw, presetRaw] = await Promise.all([
     learnerRequest(prefix + '/config?examType=' + encodeURIComponent(license)),
     learnerRequest(prefix + '/active?examType=' + encodeURIComponent(license)),
-    learnerRequest(prefix + '/presets?licenseClass=' + encodeURIComponent(license)),
+    presets ? learnerRequest(prefix + '/presets?licenseClass=' + encodeURIComponent(license)) : Promise.resolve(null),
   ]);
   assertStudyScope(scope); const c = objectOf(configRaw);
   if (c.examType !== license) invalidStudy();
@@ -28,7 +28,7 @@ export async function getExamLobby(license: string, presets = false) {
   if (config.passingScore > config.totalQuestions || config.criticalQuestionCount > config.totalQuestions) invalidStudy();
   let active: ActiveExam | null = null;
   let items: Preset[] = [];
-  {
+  if (presets) {
     const p = objectOf(presetRaw); if (p.licenseClass !== license) invalidStudy();
     items = listOf(p.items).map((value) => { const item = objectOf(value), last = item.latestAttempt == null ? null : objectOf(item.latestAttempt);
       if (item.licenseClass !== license || item.status !== 'PUBLISHED' || !['NOT_STARTED', 'IN_PROGRESS', 'PASSED', 'FAILED'].includes(String(item.userStatus))) invalidStudy();
@@ -48,7 +48,7 @@ export async function getExamLobby(license: string, presets = false) {
       active = { examId: activeId, examType: license, mode: current.mode, status: current.status,
         totalQuestions: current.totalQuestions, answeredCount: Object.keys(current.answers).length,
         currentPosition: current.questions.findIndex((q) => q.id === current.currentQuestionId) + 1,
-        remainingTimeMs: current.remainingTimeMs, presetId: preset?.id ?? null,
+        remainingTimeMs: current.remainingTimeMs, presetId: preset?.id ?? null, presetKnown: presets,
         title: preset?.title ?? `Bài thi hạng ${license}` };
     }
   }
@@ -56,7 +56,7 @@ export async function getExamLobby(license: string, presets = false) {
 }
 export async function getExamSetup(license: string, presetId?: string) {
   if (presetId) examId(presetId);
-  const lobby = await getExamLobby(license, true);
+  const lobby = await getExamLobby(license, !!presetId);
   const preset = presetId ? lobby.items.find((item) => item.id === presetId) : undefined;
   if (presetId && !preset) throw new DtsApiError('Bộ đề không còn trong danh sách được phát hành cho hạng này.');
   if (preset && preset.totalQuestions !== lobby.config.totalQuestions) invalidStudy();
@@ -105,8 +105,24 @@ export async function moveExam(data: ExamSession, questionId: number) {
   await learnerRequest(prefix + '/' + data.examId + '/cursor', { method: 'PUT', body: JSON.stringify({ currentQuestionId: questionId }) }); assertStudyScope(data.scope);
   const next = await getExamSession(data.examId, data.examType); if (next.mode !== data.mode || next.currentQuestionId !== questionId && next.status === 'IN_PROGRESS') invalidStudy(); return next;
 }
+export async function recordExamDeparture(data: ExamSession) {
+  assertStudyScope(data.scope);
+  if (data.mode !== 'EXAM' || data.status !== 'IN_PROGRESS') invalidStudy();
+  const raw = objectOf(await learnerRequest(prefix + '/' + data.examId + '/violations', {
+    method: 'POST', body: JSON.stringify({ eventType: 'TAB_SWITCH' }),
+  }));
+  assertStudyScope(data.scope);
+  const count = countOf(raw.tabSwitchCount), limit = idOf(raw.maxTabSwitchCount);
+  if (raw.examId !== data.examId || typeof raw.autoSubmitted !== 'boolean' ||
+    !['IN_PROGRESS', 'COMPLETED', 'TIMEOUT'].includes(String(raw.status))) invalidStudy();
+  // Always read the persisted session. A failed read must not replay the POST.
+  const session = await getExamSession(data.examId, data.examType);
+  if (session.mode !== data.mode || raw.autoSubmitted && !['COMPLETED', 'TIMEOUT'].includes(session.status)) invalidStudy();
+  return { session, count, limit, autoSubmitted: raw.autoSubmitted };
+}
 export async function pauseOrResumeExam(data: ExamSession) {
   assertStudyScope(data.scope); if (!['IN_PROGRESS', 'PAUSED'].includes(data.status)) invalidStudy();
+  if (data.mode === 'EXAM') throw new DtsApiError('Bài thi đang tính giờ không thể tạm dừng.');
   const pause = data.status === 'IN_PROGRESS';
   const raw = await learnerRequest(prefix + '/' + data.examId + (pause ? '/pause' : '/resume'), { method: 'POST', ...(pause ? { body: JSON.stringify({ currentQuestionId: data.currentQuestionId }) } : {}) });
   assertStudyScope(data.scope); return sessionOf(raw, data.scope, data.examId);

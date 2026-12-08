@@ -16,8 +16,8 @@ export async function getWrongOverview(licenseClass: string): Promise<WrongOverv
   const query = '?licenseClass=' + encodeURIComponent(licenseClass);
   const [catalogValue, overviewValue, questionsValue] = await Promise.all([
     learnerRequest<unknown>('/api/practice/v1/questions/learning-catalog' + query),
-    learnerRequest<unknown>('/api/practice/v1/questions/wrong/overview' + query),
-    learnerRequest<unknown>('/api/practice/v1/questions/wrong' + query),
+    learnerRequest<unknown>('/api/progress/v1/questions/wrong/overview' + query),
+    learnerRequest<unknown>('/api/progress/v1/questions/wrong' + query),
   ]);
   assertStudyScope(scope);
   const catalog = objectOf(catalogValue), overview = objectOf(overviewValue);
@@ -73,6 +73,11 @@ export function filterWrongQuestions(rows: WrongQuestion[], filter: WrongFilter)
       default: return true;
     }
   });
+}
+export function wrongQuestionPosition(rows: WrongQuestion[], questionId: number): number {
+  const index = rows.findIndex((row) => row.question.id === questionId);
+  if (index < 0) invalidStudy();
+  return index + 1;
 }
 export function isWrongFilter(value: unknown): value is WrongFilter {
   return typeof value === 'string' && ['all', 'theory', 'signs', 'situations', 'critical'].includes(value);
