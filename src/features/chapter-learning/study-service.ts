@@ -1,7 +1,7 @@
 import { DtsApiError } from '../../lib/api/http';
 import { assertSession, learnerRequest, reloadLearnerProfile } from '../session/session-service';
 import { useLearnerSession } from '../session/session-store';
-import { answerOf, countOf, idOf, invalidStudy, listOf, objectOf, questionOf, textOf, uniqueIds, withReferenceAnswers } from './study-contract';
+import { answerOf, countOf, idOf, invalidStudy, listOf, objectOf, questionOf, textOf, uniqueIds } from './study-contract';
 import type { ChapterStudy, StudyMode, StudyQuestion, StudyScope } from './study-types';
 
 const prefix = '/api/practice/v1';
@@ -26,10 +26,6 @@ function questionIn(data: ChapterStudy, questionId: number): StudyQuestion {
   const question = data.questions.find((item) => item.id === questionId);
   if (!question) invalidStudy();
   return question;
-}
-function reviewPath(data: ChapterStudy) {
-  if (!data.reviewSessionId || data.mode !== 'review') invalidStudy();
-  return `${prefix}/learning/chapters/${data.chapterId}/review-sessions/${encodeURIComponent(data.reviewSessionId)}`;
 }
 function validateSnapshot(current: ChapterStudy, next: ChapterStudy) {
   if (current.scope.bankVersion !== next.scope.bankVersion || current.reviewSessionId !== next.reviewSessionId ||
@@ -65,33 +61,29 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
   if (!['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED'].includes(String(progress.status))) invalidStudy();
   const base = { scope: { ...scope, bankVersion }, chapterId, chapterName: textOf(chapter.chapterName) };
   if (mode === 'review') {
-    if (existing?.mode === 'review' && existing.scope.userId === scope.userId &&
-        existing.scope.licenseClass === licenseClass && existing.scope.bankVersion !== bankVersion) invalidStudy();
     const keep = existing?.mode === 'review' && existing.scope.version === scope.version &&
       existing.scope.bankVersion === bankVersion && existing.scope.userId === scope.userId &&
       existing.scope.licenseClass === licenseClass && existing.chapterId === chapterId ? existing : null;
     ensureCurrent(); assertStudyScope(scope);
-    const references = listOf(await learnerRequest<unknown>(`${prefix}/questions/chapter/${chapterId}${query}`)).map((value) => {
+    const questions = listOf(await learnerRequest<unknown>(`${prefix}/questions/chapter/${chapterId}${query}`)).map((value) => {
       if (objectOf(value).chapter !== chapterId) invalidStudy();
       return questionOf(value);
     });
-    if (references.length !== total) invalidStudy();
-    ensureCurrent(); assertStudyScope(scope);
-    const started = keep ? null : objectOf(await learnerRequest<unknown>(
-      `${prefix}/learning/chapters/${chapterId}/review-sessions`,
-      { method: 'POST', body: JSON.stringify({ licenseClass }) },
-    ));
-    ensureCurrent(); assertStudyScope(scope);
-    const sessionId = textOf(keep?.reviewSessionId ?? started?.reviewSessionId);
-    const raw = await learnerRequest<unknown>(
-      `${prefix}/learning/chapters/${chapterId}/review-sessions/${encodeURIComponent(sessionId)}`,
-    );
-    ensureCurrent(); assertStudyScope(scope);
-    if (objectOf(raw).reviewSessionId !== sessionId) invalidStudy();
-    const result = reviewOf(raw, base, references);
-    if (result.questions.length !== total) invalidStudy();
-    if (keep) validateSnapshot(keep, result);
-    return result;
+    uniqueIds(questions);
+    if (questions.length !== total) invalidStudy();
+    if (keep && (keep.questions.length !== questions.length ||
+        keep.questions.some((question, index) => question.id !== questions[index].id))) invalidStudy();
+    return {
+      ...base,
+      mode: 'review',
+      status: keep?.status ?? 'IN_PROGRESS',
+      reviewSessionId: null,
+      questions,
+      answers: keep?.answers ?? {},
+      currentQuestionId: keep && questions.some((item) => item.id === keep.currentQuestionId)
+        ? keep.currentQuestionId
+        : questions[0].id,
+    };
   }
   const [rawQuestions, rawAnswers] = await Promise.all([
     learnerRequest<unknown>(`${prefix}/questions/chapter/${chapterId}${query}`),
@@ -120,51 +112,21 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
     currentQuestionId: validResumeId ?? questions.find((question) => !answers[question.id])?.id ?? questions[0].id };
 }
 
-function reviewOf(value: unknown, base: Pick<ChapterStudy, 'scope' | 'chapterId' | 'chapterName'>, references: StudyQuestion[]): ChapterStudy {
-  const raw = objectOf(value);
-  if (raw.licenseClass !== base.scope.licenseClass || raw.bankVersion !== base.scope.bankVersion ||
-      raw.chapterId !== base.chapterId || !['IN_PROGRESS', 'COMPLETED'].includes(String(raw.status))) invalidStudy();
-  const questions = withReferenceAnswers(listOf(raw.questions).map((value, index) => {
-    if (objectOf(value).position !== index + 1) invalidStudy();
-    return questionOf(value, true);
-  }), references);
-  uniqueIds(questions);
-  if (!questions.length || raw.totalQuestions !== questions.length) invalidStudy();
-  const answers: ChapterStudy['answers'] = {};
-  for (const [key, value] of Object.entries(objectOf(raw.answers))) {
-    const question = questions.find((item) => String(item.id) === key);
-    if (!question) invalidStudy();
-    answers[question.id] = answerOf(value, question);
-  }
-  if (raw.answeredQuestions !== Object.keys(answers).length ||
-      (raw.status === 'COMPLETED' && raw.answeredQuestions !== questions.length)) invalidStudy();
-  const currentQuestionId = idOf(raw.currentQuestionId);
-  if (questions.findIndex((question) => question.id === currentQuestionId) + 1 !== idOf(raw.currentPosition)) invalidStudy();
-  return { ...base, mode: 'review', status: raw.status as ChapterStudy['status'],
-    reviewSessionId: textOf(raw.reviewSessionId), questions, answers, currentQuestionId };
-}
-
-async function readReviewStudy(data: ChapterStudy): Promise<ChapterStudy> {
-  assertStudyScope(data.scope);
-  const raw = await learnerRequest<unknown>(reviewPath(data));
-  assertStudyScope(data.scope);
-  const next = reviewOf(raw, data, data.questions);
-  validateSnapshot(data, next);
-  return next;
-}
-
 export async function submitStudyAnswer(data: ChapterStudy, questionId: number, selectedAnswer: string): Promise<ChapterStudy> {
   const question = questionIn(data, questionId);
   if (!question.choices.some((choice) => choice.key === selectedAnswer)) invalidStudy();
   if (data.mode === 'review') {
-    await learnerRequest<unknown>(reviewPath(data) + '/answers', {
-      method: 'POST', body: JSON.stringify({ questionId, selectedAnswer }),
-    }, 'plain');
-    assertStudyScope(data.scope);
-    const next = await readReviewStudy(data);
-    validateSnapshot(data, next);
-    if (next.answers[questionId]?.selectedAnswer !== selectedAnswer) invalidStudy();
-    return next;
+    if (data.status === 'COMPLETED' || !question.referenceAnswer) invalidStudy();
+    const isCorrect = selectedAnswer === question.referenceAnswer;
+    const answer = {
+      questionId,
+      selectedAnswer,
+      isCorrect,
+      correctAnswer: question.referenceAnswer,
+      explanation: question.explanation,
+      answeredAt: new Date().toISOString(),
+    };
+    return { ...data, currentQuestionId: questionId, answers: { ...data.answers, [questionId]: answer } };
   }
   const payload: Record<string, unknown> = {
     licenseClass: data.scope.licenseClass,
@@ -191,15 +153,7 @@ export async function submitStudyAnswer(data: ChapterStudy, questionId: number, 
 export async function saveStudyCursor(data: ChapterStudy, questionId: number): Promise<ChapterStudy> {
   questionIn(data, questionId);
   if (data.mode === 'review') {
-    if (data.status === 'COMPLETED') return { ...data, currentQuestionId: questionId };
-    await learnerRequest<unknown>(reviewPath(data) + '/cursor', {
-      method: 'PUT', body: JSON.stringify({ currentQuestionId: questionId }),
-    }, 'plain');
-    assertStudyScope(data.scope);
-    const next = await readReviewStudy(data);
-    validateSnapshot(data, next);
-    if (next.currentQuestionId !== questionId) invalidStudy();
-    return next;
+    return { ...data, currentQuestionId: questionId };
   }
   const raw = objectOf(await learnerRequest<unknown>(chapterPath(data.chapterId) + '/cursor', {
     method: 'PUT', body: JSON.stringify({ licenseClass: data.scope.licenseClass, questionId }),
@@ -217,10 +171,5 @@ export async function finishStudy(data: ChapterStudy): Promise<ChapterStudy> {
     validateSnapshot(data, next);
     return next;
   }
-  await learnerRequest<unknown>(reviewPath(data) + '/finish', { method: 'POST' }, 'plain');
-  assertStudyScope(data.scope);
-  const next = await readReviewStudy(data);
-  validateSnapshot(data, next);
-  if (next.status !== 'COMPLETED') invalidStudy();
-  return next;
+  return { ...data, status: 'COMPLETED' };
 }
