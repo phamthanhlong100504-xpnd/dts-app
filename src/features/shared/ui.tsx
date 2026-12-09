@@ -24,6 +24,7 @@ export function AppIcon({ name, size = 24, color = colors.blue }: { name: string
     study: { ios: 'book.fill', android: 'menu_book', web: 'menu_book' },
     critical: { ios: 'exclamationmark.triangle.fill', android: 'warning', web: 'warning' },
     wrong: { ios: 'arrow.clockwise', android: 'replay', web: 'replay' },
+    bookmark: { ios: 'bookmark.fill', android: 'bookmark', web: 'bookmark' },
     signs: { ios: 'signpost.right.fill', android: 'signpost', web: 'signpost' },
     tips: { ios: 'lightbulb.fill', android: 'lightbulb', web: 'lightbulb' },
     history: { ios: 'clock.arrow.circlepath', android: 'history', web: 'history' },

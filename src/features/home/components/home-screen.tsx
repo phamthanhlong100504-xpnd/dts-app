@@ -15,6 +15,7 @@ const cards = [
   { title: 'Ôn tập câu hỏi', icon: 'study', route: '/chapters', color: '#059669', bg: '#E8F7EF', border: '#D7EDDF', description: 'Học và ôn theo chương' },
   { title: 'Câu điểm liệt', icon: 'critical', route: '/practice/critical', color: '#C97908', bg: '#FFF3DE', border: '#F6E6C7', description: 'Nắm chắc câu quan trọng' },
   { title: 'Các câu bị sai', icon: 'wrong', route: '/wrong-questions', color: '#D34B56', bg: '#FDEDEF', border: '#F5DDE2', description: 'Ôn lại câu đã trả lời sai' },
+  { title: 'Câu đã đánh dấu', icon: 'bookmark', route: '/bookmarked-questions', color: '#0877F9', bg: '#EEF4FF', border: '#DBEAFE', description: 'Xem lại câu đã lưu' },
   { title: 'Các biển báo', icon: 'signs', route: '/traffic-signs', color: '#0B8DA5', bg: '#E7F6FA', border: '#D2EBF1', description: 'Tra cứu biển báo giao thông' },
   { title: 'Mẹo ghi nhớ', icon: 'tips', route: '/memory-tips', color: '#A044BD', bg: '#F8EAF8', border: '#EDD9EF', description: 'Ghi nhớ kiến thức dễ hơn' },
   { title: 'Lịch sử làm bài', icon: 'history', route: '/history', color: '#526680', bg: '#EDF1F7', border: '#DEE5EF', description: 'Xem lại bài và kết quả' },
@@ -53,9 +54,13 @@ function HomeContent() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginTop: 13 }}><Text style={{ fontSize: 15, color: '#228B56', fontWeight: '500' }}>● Đúng {data?.correct ?? '—'}</Text><Text style={{ fontSize: 15, color: '#D95353', fontWeight: '500' }}>● Sai {data?.wrong ?? '—'}</Text></View>
         </>}
       </View>
-      {[0, 2, 4, 6].map((start) => <View key={start} style={{ flexDirection: 'row', alignItems: 'stretch', gap: 18, marginBottom: 18 }}>
-        {cards.slice(start, start + 2).map((card) => <HomeFeatureCard key={card.title} card={card} />)}
-      </View>)}
+      {Array.from({ length: Math.ceil(cards.length / 2) }, (_, index) => index * 2).map((start) => {
+        const pair = cards.slice(start, start + 2);
+        return <View key={start} style={{ flexDirection: 'row', alignItems: 'stretch', gap: 18, marginBottom: 18 }}>
+          {pair.map((card) => <HomeFeatureCard key={card.title} card={card} />)}
+          {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
+        </View>;
+      })}
       <SimulationHomeCard />
     </ScrollView>
   </>;
