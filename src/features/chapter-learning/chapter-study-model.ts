@@ -1,5 +1,5 @@
 import { assertStudyScope } from './study-service';
-import { finishTargetStudy, openStudyTarget, saveTargetCursor, submitTargetAnswer } from './study-collection-service';
+import { finishTargetStudy, openStudyTarget, restartTargetReview, saveTargetCursor, submitTargetAnswer } from './study-collection-service';
 import type { ChapterStudy, StudyMode, StudyTarget } from './study-types';
 
 export type ChapterStudyState = {
@@ -112,5 +112,6 @@ export class ChapterStudyModel {
     await this.run((data) => saveTargetCursor(data, questionId));
   }
   async finish() { await this.run(finishTargetStudy, true); }
+  async restartReview() { await this.run(restartTargetReview, false); }
   viewAnswers() { if (!this.pending) this.update({ finished: false }); }
 }

@@ -120,3 +120,13 @@ export async function saveCriticalStudyCursor(data: ChapterStudy, questionId: nu
   if (next.currentQuestionId !== questionId) invalidStudy();
   return next;
 }
+export async function restartCriticalStudy(data: ChapterStudy): Promise<ChapterStudy> {
+  sessionPath(data);
+  const licenseClass = data.scope.licenseClass;
+  const raw = await learnerRequest<unknown>(prefix + '/sessions', {
+    method: 'POST',
+    body: JSON.stringify({ licenseClass, mode: 'REVIEW', restart: true }),
+  });
+  assertStudyScope(data.scope);
+  return parseSession(raw, data.scope, 'review', data.questions);
+}

@@ -92,6 +92,14 @@ function ChapterSessionContent({ chapterId, mode, licenseClass, initialQuestionI
     {data.wrongSummary && <Text className="mt-3 text-center text-lg font-semibold text-blue-700">
       Hiện còn {data.wrongSummary.remainingCount} câu cần ôn
     </Text>}
+    {data.collection === 'critical' && data.status === 'COMPLETED' && (
+      <Pressable accessibilityRole="button" disabled={state.busy}
+        onPress={() => { void model.restartReview(); }}
+        className="mt-5 min-h-14 items-center justify-center rounded-xl bg-blue-600 px-5"
+        style={{ opacity: state.busy ? 0.6 : 1 }}>
+        <Text className="text-lg font-semibold text-white">Ôn lại vòng mới</Text>
+      </Pressable>
+    )}
     <BackToChapters wrong={chapterId === 'wrong'} />
     <Pressable accessibilityRole="button" className="mt-3 min-h-12 items-center justify-center" onPress={() => model.viewAnswers()}>
       <Text className="text-base font-semibold text-blue-700">Xem lại các câu hỏi</Text>

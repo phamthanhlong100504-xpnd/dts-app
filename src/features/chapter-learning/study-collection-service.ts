@@ -1,6 +1,6 @@
 import { learnerRequest, reloadLearnerProfile } from '../session/session-service';
 import { currentStudyScope } from './question-catalog-service';
-import { openCriticalStudy, readCriticalStudy, saveCriticalStudyCursor, submitCriticalStudyAnswer } from './critical-study-service';
+import { openCriticalStudy, readCriticalStudy, restartCriticalStudy, saveCriticalStudyCursor, submitCriticalStudyAnswer } from './critical-study-service';
 import { idOf, invalidStudy, listOf, objectOf, textOf, uniqueIds } from './study-contract';
 import { assertStudyScope, finishStudy, openChapterStudy, saveStudyCursor, submitStudyAnswer } from './study-service';
 import type { ChapterStudy, StudyMode, StudyTarget } from './study-types';
@@ -107,4 +107,9 @@ export async function finishTargetStudy(data: ChapterStudy): Promise<ChapterStud
     return combine(chapters, data.currentQuestionId);
   }
   return finishStudy(data);
+}
+export async function restartTargetReview(data: ChapterStudy): Promise<ChapterStudy> {
+  assertStudyScope(data.scope);
+  if (data.collection !== 'critical') invalidStudy();
+  return restartCriticalStudy(data);
 }
