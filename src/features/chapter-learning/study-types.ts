@@ -18,7 +18,7 @@ export type StudyAnswer = {
   isCorrect: boolean;
   correctAnswer: string;
   explanation: string;
-  answeredAt: string;
+  answeredAt: string | null;
 };
 export type StudyScope = {
   version: number;

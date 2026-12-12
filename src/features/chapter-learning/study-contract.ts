@@ -62,7 +62,17 @@ export function answerOf(value: unknown, question: StudyQuestion, savedLearning 
       !question.choices.some((choice) => choice.key === selectedAnswer)) invalidStudy();
   return { questionId: question.id, selectedAnswer, isCorrect: raw.isCorrect,
     correctAnswer, explanation: savedLearning ? question.explanation : typeof raw.explanation === 'string' ? raw.explanation : '',
-    answeredAt: textOf(savedLearning ? raw.lastAnsweredAt : raw.answeredAt) };
+    answeredAt: savedLearning ? savedLearningTime(raw) : textOf(raw.answeredAt) };
+}
+
+// Progress can retain a valid answer without its optional timestamps. Missing
+// metadata must not prevent reopening a chapter or manufacture a new answer date.
+function savedLearningTime(raw: Record<string, unknown>): string | null {
+  for (const value of [raw.lastAnsweredAt, raw.learnedAt]) {
+    if (value == null || (typeof value === 'string' && !value.trim())) continue;
+    return textOf(value);
+  }
+  return null;
 }
 
 // References are allowed for learning/review, never for official exam sessions.

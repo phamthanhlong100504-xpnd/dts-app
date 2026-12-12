@@ -20,6 +20,8 @@ const cards = [
   { title: 'Mẹo ghi nhớ', icon: 'tips', route: '/memory-tips', color: '#A044BD', bg: '#F8EAF8', border: '#EDD9EF', description: 'Ghi nhớ kiến thức dễ hơn' },
   { title: 'Lịch sử làm bài', icon: 'history', route: '/history', color: '#526680', bg: '#EDF1F7', border: '#DEE5EF', description: 'Xem lại bài và kết quả' },
 ] as const;
+// Keep the bookmark feature defined while temporarily hiding its Home entry.
+const homeCards = cards.filter((card) => card.route !== '/bookmarked-questions');
 function HomeFeatureCard({ card }: { card: (typeof cards)[number] }) {
   const [pressed, setPressed] = useState(false);
   return <Pressable accessibilityRole="button" onPress={() => router.push(card.route as Href)}
@@ -54,8 +56,8 @@ function HomeContent() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginTop: 13 }}><Text style={{ fontSize: 15, color: '#228B56', fontWeight: '500' }}>● Đúng {data?.correct ?? '—'}</Text><Text style={{ fontSize: 15, color: '#D95353', fontWeight: '500' }}>● Sai {data?.wrong ?? '—'}</Text></View>
         </>}
       </View>
-      {Array.from({ length: Math.ceil(cards.length / 2) }, (_, index) => index * 2).map((start) => {
-        const pair = cards.slice(start, start + 2);
+      {Array.from({ length: Math.ceil(homeCards.length / 2) }, (_, index) => index * 2).map((start) => {
+        const pair = homeCards.slice(start, start + 2);
         return <View key={start} style={{ flexDirection: 'row', alignItems: 'stretch', gap: 18, marginBottom: 18 }}>
           {pair.map((card) => <HomeFeatureCard key={card.title} card={card} />)}
           {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}

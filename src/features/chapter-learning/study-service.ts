@@ -3,6 +3,7 @@ import { assertSession, learnerRequest, reloadLearnerProfile } from '../session/
 import { useLearnerSession } from '../session/session-store';
 import { answerOf, countOf, idOf, invalidStudy, listOf, objectOf, questionOf, textOf, uniqueIds } from './study-contract';
 import type { ChapterStudy, StudyMode, StudyQuestion, StudyScope } from './study-types';
+import { ChapterLoadDiagnostic, diagnosticOption, diagnosticType } from './chapter-load-diagnostic';
 
 const prefix = '/api/practice/v1';
 function scopeOf(licenseClass: string): Omit<StudyScope, 'bankVersion'> {
@@ -37,6 +38,13 @@ function validateSnapshot(current: ChapterStudy, next: ChapterStudy) {
 // account, license and bank snapshot; no old device store is involved.
 export async function openChapterStudy(chapterId: number, mode: StudyMode, licenseClass: string,
   existing?: ChapterStudy | null, ensureCurrent: () => void = () => {}) : Promise<ChapterStudy> {
+  const diagnostic = new ChapterLoadDiagnostic(chapterId, mode);
+  try { return await readChapterStudy(chapterId, mode, licenseClass, existing, ensureCurrent, diagnostic); }
+  catch (error) { return diagnostic.fail(error); }
+}
+
+async function readChapterStudy(chapterId: number, mode: StudyMode, licenseClass: string,
+  existing: ChapterStudy | null | undefined, ensureCurrent: () => void, diagnostic: ChapterLoadDiagnostic): Promise<ChapterStudy> {
   const path = chapterPath(chapterId);
   if (mode !== 'learn' && mode !== 'review') invalidStudy();
   const scope = scopeOf(licenseClass);
@@ -44,6 +52,7 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
   ensureCurrent(); assertStudyScope(scope);
   if (profile.selectedLicenseClass !== licenseClass) invalidStudy();
   const query = '?licenseClass=' + encodeURIComponent(licenseClass);
+  diagnostic.mark('CH02');
   const [rawCatalog, rawOverview] = await Promise.all([
     learnerRequest<unknown>(prefix + '/questions/learning-catalog' + query),
     learnerRequest<unknown>('/api/progress/v1/learning/chapters' + query),
@@ -51,7 +60,10 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
   ensureCurrent(); assertStudyScope(scope);
   const catalog = objectOf(rawCatalog), overview = objectOf(rawOverview);
   const bankVersion = textOf(catalog.bankVersion);
+  diagnostic.mark('CH03', { catalogLicenseMatches: catalog.licenseClass === licenseClass,
+    progressLicenseMatches: overview.licenseClass === licenseClass, bankMatches: overview.bankVersion === bankVersion });
   if (catalog.licenseClass !== licenseClass || overview.licenseClass !== licenseClass || overview.bankVersion !== bankVersion) invalidStudy();
+  diagnostic.mark('CH04');
   const matches = listOf(catalog.chapters).map(objectOf).filter((row) => row.chapterId === chapterId);
   const progressRows = listOf(overview.chapters).map(objectOf).filter((row) => row.chapterId === chapterId);
   if (matches.length !== 1 || progressRows.length !== 1) invalidStudy();
@@ -65,12 +77,14 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
       existing.scope.bankVersion === bankVersion && existing.scope.userId === scope.userId &&
       existing.scope.licenseClass === licenseClass && existing.chapterId === chapterId ? existing : null;
     ensureCurrent(); assertStudyScope(scope);
+    diagnostic.mark('CH05');
     const questions = listOf(await learnerRequest<unknown>(`${prefix}/questions/chapter/${chapterId}${query}`)).map((value) => {
       if (objectOf(value).chapter !== chapterId) invalidStudy();
       return questionOf(value);
     });
     uniqueIds(questions);
     if (questions.length !== total) invalidStudy();
+    diagnostic.mark('CH11');
     if (keep && (keep.questions.length !== questions.length ||
         keep.questions.some((question, index) => question.id !== questions[index].id))) invalidStudy();
     return {
@@ -85,9 +99,10 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
         : questions[0].id,
     };
   }
+  diagnostic.mark('CH05');
   const [rawQuestions, rawAnswers] = await Promise.all([
-    learnerRequest<unknown>(`${prefix}/questions/chapter/${chapterId}${query}`),
-    learnerRequest<unknown>(path + '/answers' + query),
+    learnerRequest<unknown>(`${prefix}/questions/chapter/${chapterId}${query}`).catch((error) => { diagnostic.mark('CH05'); throw error; }),
+    learnerRequest<unknown>(path + '/answers' + query).catch((error) => { diagnostic.mark('CH06'); throw error; }),
   ]);
   ensureCurrent(); assertStudyScope(scope);
   const questions = listOf(rawQuestions).map((value) => {
@@ -95,17 +110,41 @@ export async function openChapterStudy(chapterId: number, mode: StudyMode, licen
     return questionOf(value);
   });
   uniqueIds(questions);
+  diagnostic.mark('CH05', { expectedQuestions: total, loadedQuestions: questions.length });
   if (questions.length !== total) invalidStudy();
   const answers: ChapterStudy['answers'] = {};
+  diagnostic.mark('CH06', { answersType: diagnosticType(rawAnswers) });
   for (const value of listOf(rawAnswers)) {
-    const id = idOf(objectOf(value).questionId);
+    diagnostic.mark('CH06');
+    const raw = objectOf(value);
+    diagnostic.mark('CH06', { questionIdType: diagnosticType(raw.questionId) });
+    const id = idOf(raw.questionId);
     const question = questions.find((item) => item.id === id);
-    if (!question || answers[id]) invalidStudy();
+    // Match the web's projection onto the current chapter. Progress can retain
+    // answers for questions no longer in this set; never attach them by index,
+    // source number or an offset, and never let them prevent opening the chapter.
+    if (!question) continue;
+    diagnostic.mark('CH07', { questionId: id, inCurrentChapter: !!question, duplicateAnswer: !!answers[id] });
+    if (answers[id]) invalidStudy();
+    const selected = typeof raw.selectedAnswer === 'string' ? raw.selectedAnswer.trim().toUpperCase() : null;
+    diagnostic.mark('CH08', { questionId: id, selectedOption: diagnosticOption(raw.selectedAnswer),
+      availableOptions: question.choices.map((choice) => diagnosticOption(choice.key)).join('|'),
+      selectedMatches: question.choices.some((choice) => choice.key === selected),
+      verdictType: diagnosticType(raw.isCorrect), lastAnsweredAtType: diagnosticType(raw.lastAnsweredAt),
+      learnedAtType: diagnosticType(raw.learnedAt) });
     answers[id] = answerOf(value, question, true);
   }
   const learnedCount = Object.keys(answers).length;
-  if (learnedCount !== progress.learnedQuestions || progress.totalQuestions !== questions.length) invalidStudy();
+  diagnostic.mark('CH09', { savedAnswers: learnedCount,
+    progressLearned: typeof progress.learnedQuestions === 'number' ? progress.learnedQuestions : -1,
+    progressTotal: typeof progress.totalQuestions === 'number' ? progress.totalQuestions : -1,
+    currentQuestions: questions.length });
+  // The summary can include unmatched history or lag the answers GET. Only
+  // matched server answers supply feedback; the rollup must not block reading.
+  if (progress.totalQuestions !== questions.length) invalidStudy();
   const computedStatus = progress.status as ChapterStudy['status'];
+  diagnostic.mark('CH10', { cursorType: diagnosticType(progress.resumeQuestionId),
+    cursor: typeof progress.resumeQuestionId === 'number' ? progress.resumeQuestionId : null });
   const resumeId = progress.resumeQuestionId == null ? null : idOf(progress.resumeQuestionId);
   const validResumeId = resumeId !== null && questions.some((question) => question.id === resumeId) ? resumeId : null;
   return { ...base, mode, status: computedStatus, reviewSessionId: null, questions, answers,
