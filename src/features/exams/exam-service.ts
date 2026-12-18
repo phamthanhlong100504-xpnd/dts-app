@@ -171,9 +171,13 @@ export async function getExamResult(id: string, license: string): Promise<ExamRe
 
 export async function retryExam(result: ExamResult, ensureCurrent: () => void = () => {}) {
   assertStudyScope(result.scope); examId(result.examId); ensureCurrent();
-  const raw = await learnerRequest(prefix + '/' + result.examId + '/retry', { method: 'POST' });
+  const raw = await learnerRequest(prefix + '/' + result.examId + '/retry?currentPolicy=true', { method: 'POST' });
   assertStudyScope(result.scope); const next = sessionOf(raw, result.scope);
-  if (next.examId === result.examId || next.mode !== result.mode || next.status !== 'IN_PROGRESS' || Object.keys(next.answers).length ||
-    next.questions.length !== result.questions.length || next.questions.some((q, i) => q.id !== result.questions[i].id)) invalidStudy();
-  return next;
+  // A fresh attempt may use a newer publication or a new random draw.
+  // sessionOf validates the license, distinct IDs, count and cursor independently.
+  if (next.examId === result.examId || next.mode !== result.mode || next.status !== 'IN_PROGRESS' ||
+    Object.keys(next.answers).length || Object.keys(next.feedback).length ||
+    next.currentQuestionId !== next.questions[0].id) invalidStudy();
+  const presetId = objectOf(raw).presetExamSetId;
+  return { ...next, presetId: presetId == null ? null : examId(presetId) };
 }

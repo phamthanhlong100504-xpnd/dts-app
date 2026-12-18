@@ -76,7 +76,9 @@ function ResultContent({ id, title, presetId }: { id: string; title?: string; pr
     if (lock.current || !data || uncertain) return; lock.current = true; setBusy(true); setRetryError(null);
     try {
       const session = await retryExam(data, () => { if (!alive.current) throw new Error('Màn hình đã đóng.'); });
-      if (alive.current) router.replace({ pathname: '/practice/exam/[examId]', params: { ...routeParams, examId: session.examId } });
+      if (alive.current) router.replace({ pathname: '/practice/exam/[examId]', params: {
+        examId: session.examId, title: displayTitle, ...(session.presetId ? { presetId: session.presetId } : {}),
+      } });
     } catch (failure) { if (alive.current) { setRetryError(failure instanceof Error ? failure.message : 'Chưa xác nhận được bài làm lại.'); setUncertain(true); } }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }

@@ -93,6 +93,7 @@ export class ExamSessionModel {
   async select(answer: string) {
     const data = this.state.data;
     if (!data || this.pending || this.state.loading || this.state.needsReload || data.status !== 'IN_PROGRESS') return;
+    if (data.mode === 'PRACTICE' && data.answers[String(data.currentQuestionId)] != null) return;
     const question = data.questions.find((q) => q.id === data.currentQuestionId);
     if (!question?.choices.some((choice) => choice.key === answer)) return;
     this.update({ selectedAnswer: answer });
@@ -103,6 +104,7 @@ export class ExamSessionModel {
   async check() {
     const answer = this.state.selectedAnswer;
     if (!answer || this.state.data?.mode !== 'PRACTICE' || this.state.data.status !== 'IN_PROGRESS') return;
+    if (this.state.data.answers[String(this.state.data.currentQuestionId)] != null) return;
     await this.run((data) => answerExam(data, data.currentQuestionId, answer), (next) => this.accept(next));
   }
   async move(questionId: number) {

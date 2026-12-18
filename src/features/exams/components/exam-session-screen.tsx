@@ -69,8 +69,7 @@ function ExamContent({ id, title, presetId }: { id: string; title?: string; pres
     if (presetId) router.dismissTo({ pathname: '/preset-exams/[presetId]', params: { presetId, departureNotice: result.notice } });
     else router.dismissTo({ pathname: '/exams', params: { departureNotice: result.notice } });
   }
-  const feedback = data?.mode === 'PRACTICE' ? data.feedback[String(data.currentQuestionId)] : null;
-  const checked = !!feedback && feedback.selectedAnswer === state.selectedAnswer;
+  const checked = data?.mode === 'PRACTICE' && data.answers[String(data.currentQuestionId)] != null;
   const canNext = data?.mode === 'EXAM' || checked;
   const nextQuestion = data?.questions[index + 1];
   return <><Stack.Screen options={{ headerShown: false, gestureEnabled: false }} />
@@ -92,7 +91,7 @@ function ExamContent({ id, title, presetId }: { id: string; title?: string; pres
       {state.error && <View style={{ padding: 16 }}><Message>{state.error}</Message><AppButton secondary disabled={state.busy} label="Đọc lại bài làm" onPress={() => { void model.load(); }} /></View>}
       {data?.status === 'PAUSED' ? <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 18 }}><Text style={{ fontSize: 22, fontWeight: '600', color: '#80530B', textAlign: 'center' }}>Đang tạm dừng</Text><Text style={{ fontSize: 16, lineHeight: 25, textAlign: 'center', color: '#4B5563' }}>Đã lưu {Object.keys(data.answers).length}/{data.totalQuestions} câu. Thời gian còn lại {clock(data.remainingTimeMs)}.</Text><View style={{ alignSelf: 'center' }}><AppButton label="Tiếp tục" busy={state.busy} disabled={state.needsReload} onPress={() => { void model.resume(); }} /></View></View> : data && <>
         <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 20 }}>
-          <ExamQuestion data={data} selected={state.selectedAnswer} locked={locked || data.status !== 'IN_PROGRESS'} onSelect={(answer) => { void model.select(answer); }} />
+          <ExamQuestion data={data} selected={state.selectedAnswer} locked={locked || checked || data.status !== 'IN_PROGRESS'} onSelect={(answer) => { void model.select(answer); }} />
           {data.mode === 'PRACTICE' && !checked && <View style={{ alignItems: 'flex-end' }}><TextAction label="Bỏ qua" disabled={locked} onPress={() => { if (nextQuestion) void model.move(nextQuestion.id); else setExitOpen(true); }} /></View>}
         </ScrollView>
         <View style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 10), borderTopWidth: 1, borderTopColor: '#E5E7EB', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
