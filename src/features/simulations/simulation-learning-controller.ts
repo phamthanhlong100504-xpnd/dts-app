@@ -41,6 +41,10 @@ export class MobileSimulationLearning {
       if (!this.live(epoch)) return;
       if (next.scenario.id !== this.scenarioId || (before && next.scope.bankVersion !== before.scope.bankVersion)) throw new Error('Nội dung đã thay đổi. Hãy mở lại danh sách.');
       if (before?.responseRecorded && next.attemptId === before.attemptId && !next.responseRecorded) throw new Error('Phản hồi cũ chưa được phép thay kết quả đã xác nhận.');
+      if (input.kind === 'RESPONSE' && before?.scope.bankVersion === 'dts-simulation-120-mp4-v2' &&
+          (next.attemptId !== input.attemptId || !next.responseRecorded || next.firstResponseMs !== input.mediaTimeMs)) {
+        throw new Error('Chưa xác nhận được thời điểm bấm. Vui lòng tải lại lượt luyện.');
+      }
       this.failed = null; this.requestedAttempt = next.attemptId ?? undefined;
       this.emit({ data: next, error: null });
     } catch (error) {
@@ -119,12 +123,25 @@ export class MobileSimulationLearning {
   }
   complete(ms: number, owner: string) {
     if (!this.state.active || this.state.data?.playbackEventId !== owner) return Promise.resolve();
+    const captured = this.state.data;
+    const v2 = captured.scope.bankVersion === 'dts-simulation-120-mp4-v2';
+    const waitForResponse = this.inReaction;
     this.emit({ active: false, playRequested: false, busy: true });
     const safeMs = typeof this.state.data?.scenario.durationMs === 'number'
       ? Math.min(ms, this.state.data.scenario.durationMs)
       : ms;
     return this.enqueue(async epoch => {
-      try { await this.command(this.intent('COMPLETE', safeMs), epoch); }
+      try {
+        // Recheck after queued commands settle. A failed reaction is not an unanswered video.
+        if (v2 && (this.state.data?.attemptId !== captured.attemptId ||
+            this.state.data?.playbackEventId !== owner || this.failed ||
+            (waitForResponse && !this.state.data?.responseRecorded))) {
+          const error = this.state.error ?? new Error('Cần xác nhận lượt luyện trước khi kết thúc.');
+          this.emit({ error });
+          throw error;
+        }
+        await this.command(this.intent('COMPLETE', safeMs), epoch);
+      }
       finally { if (this.live(epoch)) this.emit({ busy: false }); }
     });
   }
@@ -132,11 +149,35 @@ export class MobileSimulationLearning {
     if (!this.state.active || (owner && this.state.data?.playbackEventId !== owner)) return Promise.resolve();
     const input = { ...this.intent('INTERRUPT'), reason };
     this.emit({ active: false, playRequested: false, error: new Error('Video cần được tải lại để tiếp tục đúng vị trí đã lưu.') });
-    return this.enqueue(async epoch => { try { await this.command(input, epoch); } catch { /* The next owned read recovers an interrupted lease. */ } });
+    return this.enqueue(async epoch => { try {
+      if (this.failed?.kind === 'RESPONSE' && this.state.data?.scope.bankVersion === 'dts-simulation-120-mp4-v2') return;
+      await this.command(input, epoch);
+    } catch { /* The next owned read recovers an interrupted lease. */ } });
   }
   retry() { return this.enqueue(async epoch => {
     this.emit({ busy: true, active: false, playRequested: false });
     try {
+      if (this.failed?.kind === 'RESPONSE' && this.state.data?.scope.bankVersion === 'dts-simulation-120-mp4-v2') {
+        const pending = this.failed;
+        const fresh = await this.context.learning.scenario(this.scope(), this.scenarioId, pending.attemptId ?? undefined);
+        if (!this.live(epoch)) return;
+        if (fresh.attemptId !== pending.attemptId || fresh.scope.bankVersion !== this.state.data?.scope.bankVersion ||
+            fresh.scenario.id !== this.scenarioId) throw new Error('Vui lòng mở lại lượt luyện.');
+        if (fresh.readOnly || fresh.responseRecorded || fresh.playbackEventId !== pending.playbackEventId) {
+          this.emit({ data: fresh, error: null });
+          this.failed = null;
+          if (fresh.readOnly) return;
+        } else {
+          try { await this.command(pending, epoch); }
+          catch (error) {
+            if ((error as {status?: number})?.status !== 409 || !this.live(epoch)) throw error;
+            // Expired playback cannot accept a late click. Re-open from the server's saved position.
+            this.failed = null;
+            this.emit({ data: fresh, error: new Error('Lượt phát đã gián đoạn. Hãy tải lại để tiếp tục từ vị trí đã lưu.') });
+            return;
+          }
+        }
+      }
       if (this.failed && ['NEW_ATTEMPT', 'SKIP_INTRO'].includes(this.failed.kind)) {
         const pending = this.failed;
         await this.command(pending, epoch);
